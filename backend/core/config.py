@@ -26,7 +26,12 @@ class BackendSettings(BaseSettings):
     jwt_expire_minutes: int = 60
 
     # CORS & Rate Limiting
-    cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173"]
+    cors_origins: list[str] = [
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+    ]
     rate_limit_per_minute: int = 120
     daily_app_usage_limit: int = 1000
     max_upload_size_bytes: int = 10 * 1024 * 1024  # 10 MB
