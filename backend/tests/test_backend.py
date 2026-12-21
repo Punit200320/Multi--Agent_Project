@@ -1,0 +1,148 @@
+"""Comprehensive tests for AgentFlow AI FastAPI backend."""
+
+import os
+from uuid import uuid4
+
+os.environ["MOCK_LLM"] = "true"
+os.environ["DATABASE_URL"] = "sqlite:///./test_backend.db"
+os.environ["QUEUE_BACKEND"] = "inline"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.core.security import redact_secrets
+from backend.db.session import Base, get_db
+from backend.main import create_app
+
+_engine = create_engine("sqlite:///./test_backend.db", connect_args={"check_same_thread": False})
+_TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
+Base.metadata.drop_all(bind=_engine)
+Base.metadata.create_all(bind=_engine)
+
+
+def _override_get_db():
+    db = _TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+app = create_app()
+app.dependency_overrides[get_db] = _override_get_db
+client = TestClient(app)
+
+
+def _register_and_login(email: str, role: str = "customer") -> str:
+    resp = client.post(
+        "/api/auth/register",
+        json={
+            "email": email,
+            "full_name": "Test User",
+            "password": "StrongPassword123!",
+            "role": role,
+        },
+    )
+    assert resp.status_code == 201
+    return resp.json()["access_token"]
+
+
+def test_health_and_secret_redaction() -> None:
+    assert client.get("/health").json() == {"status": "ok"}
+    redacted = redact_secrets("key=gsk_abcdefghij123456 db=postgresql://user:pass@host/db")
+    assert "gsk_" not in redacted
+    assert "postgresql://" not in redacted
+
+
+def test_auth_register_login_me() -> None:
+    token = _register_and_login(f"user_{uuid4()}@example.com")
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["role"] == "customer"
+
+
+def test_ticket_ownership_and_rbac() -> None:
+    token_a = _register_and_login(f"a_{uuid4()}@example.com", "customer")
+    token_b = _register_and_login(f"b_{uuid4()}@example.com", "customer")
+
+    t_resp = client.post(
+        "/api/tickets",
+        json={"subject": "API 401", "description": "Getting 401 on login"},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert t_resp.status_code == 201
+    ticket_id = t_resp.json()["id"]
+
+    # Customer B cannot access Customer A's ticket
+    forbidden = client.get(f"/api/tickets/{ticket_id}", headers={"Authorization": f"Bearer {token_b}"})
+    assert forbidden.status_code == 403
+
+    # Customer cannot access admin analytics
+    analytics_forbidden = client.get("/api/analytics", headers={"Authorization": f"Bearer {token_a}"})
+    assert analytics_forbidden.status_code == 403
+
+
+def test_ticket_process_and_human_review_resume() -> None:
+    cust_token = _register_and_login(f"cust_{uuid4()}@example.com", "customer")
+    admin_token = _register_and_login(f"admin_{uuid4()}@example.com", "admin")
+
+    t_resp = client.post(
+        "/api/tickets",
+        json={"subject": "Refund", "description": "Please issue a refund for my last payment."},
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    ticket_id = t_resp.json()["id"]
+
+    proc = client.post(
+        f"/api/tickets/{ticket_id}/process",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert proc.status_code == 202
+    run_id = proc.json()["id"]
+    assert proc.json()["status"] == "AWAITING_REVIEW"
+
+    reviews = client.get("/api/reviews", headers={"Authorization": f"Bearer {admin_token}"})
+    assert reviews.status_code == 200
+    assert reviews.json()["total"] >= 1
+
+    resumed = client.post(
+        f"/api/runs/{run_id}/resume",
+        json={"approved": True, "final_response": "Refund approved by admin."},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert resumed.status_code == 200
+    assert resumed.json()["status"] == "COMPLETED"
+    assert resumed.json()["final_response"] == "Refund approved by admin."
+
+
+def test_documents_upload_and_delete() -> None:
+    token = _register_and_login(f"doc_{uuid4()}@example.com", "customer")
+    up = client.post(
+        "/api/documents",
+        files={"file": ("guide.txt", b"Reset your API key in settings.", "text/plain")},
+        data={"title": "API Guide"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["id"]
+
+    listed = client.get("/api/documents", headers={"Authorization": f"Bearer {token}"})
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+
+    deleted = client.delete(f"/api/documents/{doc_id}", headers={"Authorization": f"Bearer {token}"})
+    assert deleted.status_code == 204
+
+
+def test_internal_job_signature_required() -> None:
+    resp = client.post(
+        "/internal/jobs/execute",
+        json={
+            "job_id": str(uuid4()),
+            "idempotency_key": "k1",
+            "job_type": "process_ticket",
+            "payload": {},
+        },
+    )
+    assert resp.status_code == 401

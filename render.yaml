@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: agentflow-ai-backend
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: QUEUE_BACKEND
+        value: qstash
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: QSTASH_TOKEN
+        sync: false
+      - key: INTERNAL_JOB_SECRET
+        generateValue: true
