@@ -108,9 +108,9 @@ export function TicketsPage() {
                     <button
                       onClick={() => processMut.mutate(t.id)}
                       disabled={processMut.isPending}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100"
+                      className="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 disabled:opacity-50"
                     >
-                      Run AI Workflow
+                      {processMut.isPending && processMut.variables === t.id ? "Running..." : "Run AI Workflow"}
                     </button>
                   </td>
                 </tr>
