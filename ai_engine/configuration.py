@@ -32,8 +32,11 @@ class Settings(BaseSettings):
     model_max_retries: int = 3
     model_daily_token_limit: int = 500000
 
-    # PostgreSQL + pgvector
+    # PostgreSQL + pgvector (Neon)
     database_url: str = "postgresql://postgres:postgres@localhost:5432/agentflow"
+    database_url_unpooled: str = ""
+    neon_branch: str = ""
+    neon_branch_id: str = ""
     use_postgres_checkpointer: bool = False
     use_chroma_local: bool = True
     chroma_persist_dir: str = "./.chroma_db"
