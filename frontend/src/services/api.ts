@@ -1,0 +1,130 @@
+import axios from "axios";
+import type {
+  AgentDTO,
+  AgentRunDTO,
+  AnalyticsDTO,
+  DocumentDTO,
+  HumanReviewDTO,
+  PaginatedResponse,
+  TicketDTO,
+  TokenResponse,
+  UserDTO,
+} from "../types/api";
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 15000,
+});
+
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem("agentflow_token");
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+export const authApi = {
+  register: async (payload: {
+    email: string;
+    full_name: string;
+    password: string;
+    role?: string;
+  }): Promise<TokenResponse> => {
+    const { data } = await apiClient.post<TokenResponse>("/api/auth/register", payload);
+    return data;
+  },
+  login: async (payload: { email: string; password: string }): Promise<TokenResponse> => {
+    const { data } = await apiClient.post<TokenResponse>("/api/auth/login", payload);
+    return data;
+  },
+  me: async (): Promise<UserDTO> => {
+    const { data } = await apiClient.get<UserDTO>("/api/auth/me");
+    return data;
+  },
+};
+
+export const ticketsApi = {
+  list: async (page = 1, size = 20): Promise<PaginatedResponse<TicketDTO>> => {
+    const { data } = await apiClient.get<PaginatedResponse<TicketDTO>>("/api/tickets", {
+      params: { page, size },
+    });
+    return data;
+  },
+  get: async (id: string): Promise<TicketDTO> => {
+    const { data } = await apiClient.get<TicketDTO>(`/api/tickets/${id}`);
+    return data;
+  },
+  create: async (payload: {
+    subject: string;
+    description: string;
+    priority: string;
+  }): Promise<TicketDTO> => {
+    const { data } = await apiClient.post<TicketDTO>("/api/tickets", payload);
+    return data;
+  },
+  process: async (id: string): Promise<AgentRunDTO> => {
+    const { data } = await apiClient.post<AgentRunDTO>(`/api/tickets/${id}/process`);
+    return data;
+  },
+};
+
+export const workflowsApi = {
+  listAgents: async (): Promise<AgentDTO[]> => {
+    const { data } = await apiClient.get<AgentDTO[]>("/api/agents");
+    return data;
+  },
+  getRun: async (id: string): Promise<AgentRunDTO> => {
+    const { data } = await apiClient.get<AgentRunDTO>(`/api/runs/${id}`);
+    return data;
+  },
+  getRunLogs: async (id: string): Promise<{ run_id: string; events: unknown[]; errors: string[] }> => {
+    const { data } = await apiClient.get(`/api/runs/${id}/logs`);
+    return data;
+  },
+  resumeRun: async (
+    id: string,
+    payload: { approved: boolean; final_response?: string; decision_notes?: string }
+  ): Promise<AgentRunDTO> => {
+    const { data } = await apiClient.post<AgentRunDTO>(`/api/runs/${id}/resume`, payload);
+    return data;
+  },
+  listReviews: async (page = 1, size = 20): Promise<PaginatedResponse<HumanReviewDTO>> => {
+    const { data } = await apiClient.get<PaginatedResponse<HumanReviewDTO>>("/api/reviews", {
+      params: { page, size },
+    });
+    return data;
+  },
+};
+
+export const documentsApi = {
+  list: async (page = 1, size = 20): Promise<PaginatedResponse<DocumentDTO>> => {
+    const { data } = await apiClient.get<PaginatedResponse<DocumentDTO>>("/api/documents", {
+      params: { page, size },
+    });
+    return data;
+  },
+  upload: async (file: File, title: string): Promise<DocumentDTO> => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("title", title);
+    const { data } = await apiClient.post<DocumentDTO>("/api/documents", form);
+    return data;
+  },
+  remove: async (id: string): Promise<void> => {
+    await apiClient.delete(`/api/documents/${id}`);
+  },
+};
+
+export const systemApi = {
+  analytics: async (): Promise<AnalyticsDTO> => {
+    const { data } = await apiClient.get<AnalyticsDTO>("/api/analytics");
+    return data;
+  },
+  health: async (): Promise<{ status: string }> => {
+    const { data } = await apiClient.get<{ status: string }>("/health");
+    return data;
+  },
+};
