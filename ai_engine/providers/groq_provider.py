@@ -59,9 +59,10 @@ class GroqProvider(BaseModelProvider):
         schema: Type[T] | None = None,
     ) -> Any:
         lower = prompt.lower()
+        task_part = lower.split("task:", 1)[-1] if "task:" in lower else lower
         if schema is SpecialistFinding:
-            if "billing" in lower or "refund" in lower or "payment" in lower:
-                escalate = "refund" in lower or "chargeback" in lower or "dispute" in lower
+            if "billing" in task_part or "refund" in task_part or "payment" in task_part:
+                escalate = "refund" in task_part or "chargeback" in task_part or "dispute" in task_part
                 return SpecialistFinding(
                     agent=AgentRole.BILLING,
                     summary="Analyzed billing account and simulated transaction status.",

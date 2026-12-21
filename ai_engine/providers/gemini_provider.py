@@ -75,9 +75,10 @@ class GeminiProvider(BaseModelProvider):
                     )
                 )
             if any(k in lower for k in ["refund", "billing", "charge", "invoice", "subscription", "payment"]):
+                desc = "Investigate refund/billing/payment issue" if "refund" in lower else "Investigate billing/payment/subscription issue"
                 tasks.append(
                     TaskItem(
-                        description="Investigate billing/payment/subscription issue",
+                        description=desc,
                         assigned_agent="billing",
                     )
                 )
