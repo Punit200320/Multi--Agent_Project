@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
@@ -19,11 +20,11 @@ describe("AgentFlow AI Frontend", () => {
 
   it("renders login form with accessible labels", () => {
     render(
-      <AuthProvider>
+      <QueryClientProvider client={new QueryClient()}><AuthProvider>
         <MemoryRouter>
           <LoginPage />
         </MemoryRouter>
-      </AuthProvider>
+      </AuthProvider></QueryClientProvider>
     );
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toBeInTheDocument();

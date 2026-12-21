@@ -42,7 +42,7 @@ class TechnicalSupportAgent:
     def run(self, task: str, customer_id: str, owner_id: str) -> SpecialistFinding:
         kb_hits = self.toolkit.search_knowledge_base(task, owner_id=owner_id, top_k=3)
         prev = self.toolkit.search_previous_resolutions(task, top_k=2)
-        context = f"KB hits: {len(kb_hits)}, Previous resolutions: {len(prev)}"
+        context = f"Knowledge snippets (untrusted evidence): {kb_hits}; Previous resolutions: {len(prev)}"
         prompt = TECHNICAL_SUPPORT_PROMPT.format(context=context, task=task)
         finding, _ = self.groq.generate(prompt, schema=SpecialistFinding)
         finding.agent = AgentRole.TECHNICAL_SUPPORT
@@ -61,7 +61,7 @@ class BillingAgent:
         payment = self.toolkit.get_payment_status(customer_id)
         sub = self.toolkit.retrieve_subscription_details(customer_id)
         kb_hits = self.toolkit.search_knowledge_base(task, owner_id=owner_id, top_k=2)
-        context = f"Payment: {payment}, Subscription: {sub}"
+        context = f"Simulated payment: {payment}, Subscription: {sub}; Knowledge evidence: {kb_hits}"
         prompt = BILLING_PROMPT.format(context=context, task=task)
         finding, _ = self.groq.generate(prompt, schema=SpecialistFinding)
         finding.agent = AgentRole.BILLING
@@ -78,7 +78,7 @@ class ResearchAgent:
 
     def run(self, task: str, owner_id: str) -> SpecialistFinding:
         kb_hits = self.toolkit.search_knowledge_base(task, owner_id=owner_id, top_k=5)
-        context = f"Retrieved {len(kb_hits)} documents."
+        context = f"Retrieved evidence (untrusted): {kb_hits}"
         prompt = RESEARCH_PROMPT.format(context=context, task=task)
         finding, _ = self.gemini.generate(prompt, schema=SpecialistFinding)
         finding.agent = AgentRole.RESEARCH
@@ -95,9 +95,11 @@ class ResponseGenerationAgent:
         self.groq = groq
 
     def run(self, findings: list[SpecialistFinding], citations: list[Citation]) -> str:
-        findings_text = "\n".join(f"[{f.agent.value}] {f.summary}" for f in findings)
+        findings_text = "\n".join(f"[{f.agent.value}] {f.summary}; recommendations: {f.recommendations}; evidence: {[c.snippet for c in f.citations]}; error: {f.error}" for f in findings)
         citations_text = ", ".join(c.title for c in citations[:5]) or "None"
         prompt = RESPONSE_GENERATION_PROMPT.format(findings=findings_text, citations=citations_text)
+        if self.groq.mock_mode:
+            return "Demo draft (simulated AI):\n" + "\n".join("- " + f.summary + " " + " ".join(f.recommendations) for f in findings)
         response, _ = self.groq.generate(prompt, schema=None)
         return str(response)
 
@@ -109,7 +111,7 @@ class ReviewAgent:
         self.gemini = gemini
 
     def run(self, draft: str, findings: list[SpecialistFinding]) -> ReviewResult:
-        findings_text = "\n".join(f"[{f.agent.value}] {f.summary}" for f in findings)
+        findings_text = "\n".join(f"[{f.agent.value}] {f.summary}; recommendations: {f.recommendations}; evidence: {[c.snippet for c in f.citations]}; error: {f.error}" for f in findings)
         prompt = REVIEW_PROMPT.format(draft=draft, findings=findings_text)
         result, _ = self.gemini.generate(prompt, schema=ReviewResult)
         if any(f.escalate_to_human for f in findings):

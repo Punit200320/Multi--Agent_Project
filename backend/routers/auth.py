@@ -23,6 +23,10 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=TokenResponse, status_code=201)
 def register(body: RegisterRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    if body.role != "customer":
+        from backend.core.exceptions import ForbiddenError
+        raise ForbiddenError("Privileged roles must be assigned by an administrator.")
+    body.email = body.email.strip().lower()
     repo = UserRepository(db)
     if repo.get_by_email(body.email) is not None:
         raise ConflictError("Email is already registered.")
@@ -41,8 +45,8 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)) -> TokenRespo
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     repo = UserRepository(db)
-    user = repo.get_by_email(body.email)
-    if user is None or not verify_password(body.password, user.password_hash):
+    user = repo.get_by_email(body.email.strip().lower())
+    if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
         raise UnauthorizedError("Invalid email or password.")
     token = create_access_token(user.id, user.role)
     return TokenResponse(access_token=token, user=UserDTO.model_validate(user))

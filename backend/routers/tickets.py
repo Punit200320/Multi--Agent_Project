@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from backend.core.config import BackendSettings, get_backend_settings
-from backend.core.exceptions import ForbiddenError, NotFoundError
+from backend.core.exceptions import ForbiddenError, NotFoundError, AppException
+from sqlalchemy import select
 from backend.core.security import get_current_token_payload
 from backend.db.session import get_db
 from backend.models.entities import AgentRun, Job, Ticket
@@ -86,6 +87,9 @@ def process_ticket(
         raise ForbiddenError("You do not have access to this ticket.")
 
     run_repo = AgentRunRepository(db)
+    existing = db.scalar(select(AgentRun).where(AgentRun.ticket_id == ticket.id, AgentRun.status.in_(["QUEUED", "RUNNING", "AWAITING_REVIEW"])).order_by(AgentRun.created_at.desc()))
+    if existing:
+        return AgentRunDTO.model_validate(existing)
     run = run_repo.create(
         AgentRun(
             ticket_id=ticket.id,
@@ -110,6 +114,12 @@ def process_ticket(
         process_ticket_job(db, job.id, idempotency_key, job.payload_json)
         run = run_repo.get_by_id(run.id) or run
     else:
-        adapter.enqueue(job.id, idempotency_key, "process_ticket", job.payload_json)
+        try:
+            adapter.enqueue(job.id, idempotency_key, "process_ticket", job.payload_json)
+        except Exception:
+            run.status = ticket.status = job.status = "FAILED"
+            job.last_error = "Queue unavailable; verify settings."
+            db.commit()
+            raise AppException("Queue unavailable. Verify queue configuration and retry.", status_code=503)
 
     return AgentRunDTO.model_validate(run)

@@ -11,11 +11,11 @@ import type {
   UserDTO,
 } from "../types/api";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 180000,
 });
 
 apiClient.interceptors.request.use((config) => {
@@ -72,6 +72,7 @@ export const ticketsApi = {
 };
 
 export const workflowsApi = {
+  listRuns: async (): Promise<AgentRunDTO[]> => (await apiClient.get("/api/runs")).data,
   listAgents: async (): Promise<AgentDTO[]> => {
     const { data } = await apiClient.get<AgentDTO[]>("/api/agents");
     return data;
@@ -125,6 +126,7 @@ export const documentsApi = {
 };
 
 export const systemApi = {
+  config: async (): Promise<{mode:string; gemini:string; groq:string}> => (await apiClient.get("/api/system/config")).data,
   analytics: async (): Promise<AnalyticsDTO> => {
     const { data } = await apiClient.get<AnalyticsDTO>("/api/analytics");
     return data;

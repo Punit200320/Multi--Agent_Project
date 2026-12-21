@@ -44,6 +44,31 @@ class RAGPipeline:
         self.chunk_overlap = chunk_overlap
         self._chunks: list[_StoredChunk] = []
         self._documents: dict[str, DocumentMetadata] = {}
+        self._engine = None
+        if self.settings.persist_rag:
+            from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Text, JSON
+            url = self.settings.database_url
+            if url.startswith(("postgresql://", "postgres://")):
+                url = "postgresql+psycopg://" + url.split("://", 1)[1]
+            self._engine = create_engine(url, pool_pre_ping=True)
+            metadata = MetaData()
+            self._table = Table("rag_vectors", metadata,
+                Column("document_id", String(128), primary_key=True),
+                Column("chunk_index", Integer, primary_key=True),
+                Column("title", Text, nullable=False),
+                Column("owner_id", String(128), index=True, nullable=False),
+                Column("source_type", String(16), nullable=False),
+                Column("text", Text, nullable=False),
+                Column("embedding", JSON, nullable=False))
+            metadata.create_all(self._engine)
+
+    def _rows(self, owner_id: str):
+        if self._engine is None:
+            return [c for c in self._chunks if c.owner_id in (owner_id, "public")]
+        from sqlalchemy import select
+        with self._engine.connect() as conn:
+            rows = conn.execute(select(self._table).where(self._table.c.owner_id.in_([owner_id, "public"]))).mappings()
+            return [_StoredChunk(**dict(r)) for r in rows]
 
     def extract_text(self, file_path: str | Path) -> tuple[str, str]:
         """Extract text from a PDF or TXT file. Returns (text, source_type)."""
@@ -83,6 +108,8 @@ class RAGPipeline:
         """Ingest raw text into the vector store."""
         doc_id = document_id or str(uuid4())
         # Remove existing chunks if re-indexing
+        if any(c.document_id == doc_id and c.owner_id != owner_id for c in self._chunks):
+            raise PermissionError("Document belongs to another user.")
         self._chunks = [c for c in self._chunks if c.document_id != doc_id]
 
         chunks = self.chunk_text(text)
@@ -100,6 +127,17 @@ class RAGPipeline:
                 )
             )
 
+        if self._engine is not None:
+            from dataclasses import asdict
+            from sqlalchemy import select, delete
+            with self._engine.begin() as conn:
+                previous = conn.execute(select(self._table.c.owner_id).where(self._table.c.document_id == doc_id)).first()
+                if previous and previous[0] != owner_id:
+                    raise PermissionError("Document belongs to another user.")
+                conn.execute(delete(self._table).where(self._table.c.document_id == doc_id))
+                rows = [asdict(c) for c in self._chunks if c.document_id == doc_id]
+                if rows: conn.execute(self._table.insert(), rows)
+            self._chunks = []
         meta = DocumentMetadata(
             document_id=doc_id,
             title=title,
@@ -129,6 +167,11 @@ class RAGPipeline:
 
     def delete_document(self, document_id: str, owner_id: str) -> bool:
         """Delete a document if owned by owner_id."""
+        if self._engine is not None:
+            from sqlalchemy import delete
+            with self._engine.begin() as conn:
+                result = conn.execute(delete(self._table).where(self._table.c.document_id == document_id, self._table.c.owner_id == owner_id))
+                return bool(result.rowcount)
         meta = self._documents.get(document_id)
         if meta is None or meta.owner_id != owner_id:
             return False
@@ -145,7 +188,9 @@ class RAGPipeline:
         """Cosine similarity search respecting document ownership (owner_id or 'public')."""
         query_vec = self.embeddings.embed_text(query)
         scored: list[tuple[float, _StoredChunk]] = []
-        for chunk in self._chunks:
+        for chunk in self._rows(owner_id):
+            if len(chunk.embedding) != len(query_vec):
+                continue
             if chunk.owner_id != owner_id and chunk.owner_id != "public":
                 continue
             score = _cosine_similarity(query_vec, chunk.embedding)

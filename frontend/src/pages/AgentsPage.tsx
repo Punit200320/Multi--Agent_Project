@@ -3,16 +3,16 @@ import { Bot } from "lucide-react";
 import { workflowsApi } from "../services/api";
 
 const DEFAULT_AGENTS = [
-  { name: "supervisor", role: "Intent classification, decomposition, delegation", model_provider: "google", model_name: "gemini-2.5-flash" },
+  { name: "supervisor", role: "Intent classification, decomposition, delegation", model_provider: "google", model_name: "gemini-3.1-flash-lite" },
   { name: "technical_support", role: "Login, API errors, troubleshooting", model_provider: "groq", model_name: "openai/gpt-oss-20b" },
   { name: "billing", role: "Transactions, subscriptions, refund escalation", model_provider: "groq", model_name: "openai/gpt-oss-20b" },
-  { name: "research", role: "RAG semantic search and citations", model_provider: "google", model_name: "gemini-2.5-flash" },
+  { name: "research", role: "RAG semantic search and citations", model_provider: "google", model_name: "gemini-3.1-flash-lite" },
   { name: "response_generation", role: "Combine findings into customer response", model_provider: "groq", model_name: "openai/gpt-oss-20b" },
-  { name: "review", role: "Verify claims, policy compliance, HITL trigger", model_provider: "google", model_name: "gemini-2.5-flash" },
+  { name: "review", role: "Verify claims, policy compliance, HITL trigger", model_provider: "google", model_name: "gemini-3.1-flash-lite" },
 ];
 
 export function AgentsPage() {
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["agents"],
     queryFn: workflowsApi.listAgents,
     retry: false,
@@ -22,7 +22,7 @@ export function AgentsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Six-Agent Orchestration Roster</h1>
+      <h1 className="page-heading">Agent roster</h1>{isError&&<div className="error-panel">Backend unavailable. Showing the planned roster, not live status.</div>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {agents.map((a) => (
           <div

@@ -15,7 +15,13 @@ from backend.repositories.base import AgentRunRepository, HumanReviewRepository,
 @lru_cache
 def get_ai_engine() -> AgentFlowService:
     """Return shared AgentFlowService instance."""
-    return AgentFlowService()
+    from ai_engine.configuration import get_settings
+    cfg = get_settings().model_copy(update={"persist_rag": True})
+    if cfg.database_url.startswith(("postgresql:", "postgres:", "postgresql+psycopg:")):
+        cfg.use_postgres_checkpointer = True
+    elif not cfg.database_url.endswith("test_backend.db"):
+        cfg.sqlite_checkpoint_path = "agentflow_checkpoints.db"
+    return AgentFlowService(cfg)
 
 
 def map_workflow_status(ai_status: AIStatus) -> str:
@@ -63,7 +69,12 @@ def process_ticket_job(
         return {"status": "failed", "error": "Ticket or AgentRun not found."}
 
     try:
+        run.status = "RUNNING"
+        run_repo.save(run)
+        ticket.status = "RUNNING"
+        ticket_repo.create(ticket)
         engine = get_ai_engine()
+        before = engine.usage_tracker.total_tokens_used
         result = engine.start_workflow(
             ticket_id=ticket.id,
             customer_id=ticket.customer_id,
@@ -76,7 +87,8 @@ def process_ticket_job(
         run.final_response = result.final_response
         run.citations_json = [c.model_dump(mode="json") for c in result.citations]
         run.events_json = [e.model_dump(mode="json") for e in result.events]
-        run.errors_json = result.errors
+        from backend.core.security import redact_secrets
+        run.errors_json = [redact_secrets(str(e)) for e in result.errors]
         run_repo.save(run)
 
         ticket.status = mapped_status
@@ -96,7 +108,7 @@ def process_ticket_job(
                 run_id=run.id,
                 provider="agentflow",
                 model_name="multi-agent",
-                total_tokens=engine.usage_tracker.total_tokens_used,
+                total_tokens=max(0, engine.usage_tracker.total_tokens_used - before),
                 latency_ms=0.0,
             )
         )
@@ -109,12 +121,12 @@ def process_ticket_job(
         return {"status": mapped_status, "run_id": str(run.id), "thread_id": run.thread_id}
     except Exception as exc:
         run.status = "FAILED"
-        run.errors_json = [str(exc)]
+        run.errors_json = ["Workflow failed. Check server logs and model configuration."]
         run_repo.save(run)
         ticket.status = "FAILED"
         ticket_repo.create(ticket)
         if job is not None:
             job.status = "FAILED"
-            job.last_error = str(exc)
+            job.last_error = "Workflow execution failed."
             job_repo.save(job)
-        return {"status": "FAILED", "error": str(exc)}
+        return {"status": "FAILED", "error": "Workflow execution failed."}

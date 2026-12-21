@@ -1,51 +1,16 @@
-import { Background, Controls, ReactFlow, type Edge, type Node } from "@xyflow/react";
+import { Background, Controls, MiniMap, ReactFlow, Position, type Edge, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { useState } from "react";
+import { useTheme } from "../../context/ThemeContext";
 import type { AgentRunDTO } from "../../types/api";
-
-export function WorkflowGraph({ run }: { run: AgentRunDTO | null }) {
-  const executedAgents = new Set((run?.events_json || []).map((e) => e.agent));
-  const isFailed = run?.status === "FAILED";
-  const isAwaitingReview = run?.status === "AWAITING_REVIEW";
-
-  const nodeStyle = (agentId: string) => {
-    if (agentId === "human_review" && isAwaitingReview) {
-      return { background: "#fef3c7", border: "2px solid #d97706", color: "#92400e" };
-    }
-    if (executedAgents.has(agentId)) {
-      return isFailed
-        ? { background: "#fee2e2", border: "2px solid #dc2626", color: "#991b1b" }
-        : { background: "#d1fae5", border: "2px solid #059669", color: "#065f46" };
-    }
-    return { background: "#f8fafc", border: "1px solid #cbd5e1", color: "#334155" };
-  };
-
-  const nodes: Node[] = [
-    { id: "supervisor", position: { x: 250, y: 10 }, data: { label: "Supervisor (Gemini)" }, style: nodeStyle("supervisor") },
-    { id: "technical_support", position: { x: 20, y: 120 }, data: { label: "Technical Support (Groq)" }, style: nodeStyle("technical_support") },
-    { id: "billing", position: { x: 250, y: 120 }, data: { label: "Billing (Groq)" }, style: nodeStyle("billing") },
-    { id: "research", position: { x: 480, y: 120 }, data: { label: "Research (Gemini)" }, style: nodeStyle("research") },
-    { id: "response_generation", position: { x: 250, y: 230 }, data: { label: "Response Gen (Groq)" }, style: nodeStyle("response_generation") },
-    { id: "review", position: { x: 250, y: 330 }, data: { label: "Review (Gemini)" }, style: nodeStyle("review") },
-    { id: "human_review", position: { x: 480, y: 330 }, data: { label: "Human Approval" }, style: nodeStyle("human_review") },
-  ];
-
-  const edges: Edge[] = [
-    { id: "e-sup-tech", source: "supervisor", target: "technical_support", animated: executedAgents.has("technical_support") },
-    { id: "e-sup-bill", source: "supervisor", target: "billing", animated: executedAgents.has("billing") },
-    { id: "e-sup-res", source: "supervisor", target: "research", animated: executedAgents.has("research") },
-    { id: "e-tech-resp", source: "technical_support", target: "response_generation" },
-    { id: "e-bill-resp", source: "billing", target: "response_generation" },
-    { id: "e-res-resp", source: "research", target: "response_generation" },
-    { id: "e-resp-rev", source: "response_generation", target: "review" },
-    { id: "e-rev-hr", source: "review", target: "human_review", animated: isAwaitingReview },
-  ];
-
-  return (
-    <div className="h-[420px] w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-      <ReactFlow nodes={nodes} edges={edges} fitView>
-        <Background />
-        <Controls />
-      </ReactFlow>
-    </div>
-  );
+const parts=[{id:"supervisor",label:"Supervisor",model:"Gemini",x:270,y:0},{id:"technical_support",label:"Technical support",model:"GPT-OSS",x:0,y:125},{id:"billing",label:"Billing",model:"GPT-OSS",x:270,y:125},{id:"research",label:"Research",model:"Gemini",x:540,y:125},{id:"response_generation",label:"Response generation",model:"GPT-OSS",x:270,y:250},{id:"review",label:"Review",model:"Gemini",x:270,y:375},{id:"human_review",label:"Human approval",model:"Operator",x:540,y:375}];
+const connections=[["supervisor","technical_support"],["supervisor","billing"],["supervisor","research"],["technical_support","response_generation"],["billing","response_generation"],["research","response_generation"],["response_generation","review"],["review","human_review"]];
+export function WorkflowGraph({run}:{run:AgentRunDTO|null}){
+ const {dark}=useTheme(); const [selected,setSelected]=useState("supervisor");
+ const status=(id:string)=>{const ev=run?.events_json.filter(e=>e.agent===id)||[];return id==="human_review"&&run?.status==="AWAITING_REVIEW"?"Waiting":ev.some(e=>e.event_type==="error")?"Failed":ev.length?"Executed":"Not run"};
+ const color=(s:string)=>s==="Executed"?"#10b981":s==="Failed"?"#f43f5e":s==="Waiting"?"#f59e0b":"#94a3b8";
+ const nodes:Node[]=parts.map(p=>({id:p.id,position:{x:p.x,y:p.y},sourcePosition:Position.Bottom,targetPosition:Position.Top,draggable:false,style:{width:200,padding:12,borderRadius:14,textAlign:"left",background:dark?"#111c32":"#fff",color:dark?"#e2e8f0":"#172033",border:"2px solid "+color(status(p.id)),boxShadow:selected===p.id?"0 0 0 4px #6366f130":"0 4px 12px #0000000a"},data:{label:<div><div className="flex items-center justify-between gap-2"><b>{p.label}</b><span style={{background:color(status(p.id)),width:8,height:8,borderRadius:"100%"}}/></div><div className="text-xs opacity-70 mt-1">{p.model} · {status(p.id)}</div></div>}}));
+ const edges:Edge[]=connections.map(([a,b])=>({id:a+b,source:a,target:b,type:"smoothstep",animated:status(b)==="Waiting",style:{stroke:status(a)==="Executed"&&status(b)==="Executed"?"#10b981":"#94a3b8",strokeWidth:2}}));
+ const part=parts.find(p=>p.id===selected)!;
+ return <div className="panel overflow-hidden"><div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-slate-200 dark:border-slate-800"><h2 className="font-semibold">Agent topology</h2><div className="flex flex-wrap gap-3 text-xs">{["Executed","Waiting","Failed","Not run"].map(s=><span key={s} className="flex items-center gap-1"><span style={{background:color(s),width:8,height:8,borderRadius:"100%"}}/>{s}</span>)}</div></div><div className="grid xl:grid-cols-[1fr_250px]"><div className="h-[440px] min-w-0"><ReactFlow nodes={nodes} edges={edges} fitView fitViewOptions={{padding:.14}} minZoom={.2} maxZoom={1.8} onNodeClick={(_,node)=>setSelected(node.id)} colorMode={dark?"dark":"light"} nodesConnectable={false}><Background gap={20}/><Controls/><MiniMap pannable zoomable nodeColor={n=>color(status(n.id))}/></ReactFlow></div><aside className="p-4 border-t xl:border-t-0 xl:border-l border-slate-200 dark:border-slate-800"><p className="text-xs text-slate-500 uppercase tracking-widest mb-2">Selected agent</p><h3 className="font-semibold">{part.label}</h3><p className="text-xs mt-1 text-slate-500">{part.model} · {status(selected)}</p><div className="mt-4 space-y-3">{run?.events_json.filter(e=>e.agent===selected).map((e,i)=><div key={i} className="text-sm break-words rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><b className="capitalize">{e.event_type}</b><p className="mt-1">{e.message}</p></div>)}{!run?.events_json.some(e=>e.agent===selected)&&<p className="text-sm text-slate-500">No recorded events for this node.</p>}</div></aside></div></div>
 }

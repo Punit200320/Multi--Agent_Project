@@ -18,9 +18,9 @@ class Settings(BaseSettings):
 
     # Google Gemini API
     google_api_key: str = ""
-    gemini_model_primary: str = "gemini-3.5-flash-lite"
-    gemini_model_fallback: str = "gemini-3.8-flash"
-    gemini_embedding_model: str = "models/text-embedding-004"
+    gemini_model_primary: str = "gemini-3.1-flash-lite"
+    gemini_model_fallback: str = ""
+    gemini_embedding_model: str = "models/gemini-embedding-001"
 
     # Groq API
     groq_api_key: str = ""
@@ -33,11 +33,13 @@ class Settings(BaseSettings):
     model_daily_token_limit: int = 500000
 
     # PostgreSQL + pgvector (Neon)
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/agentflow"
+    database_url: str = "sqlite:///./agentflow_backend.db"
     database_url_unpooled: str = ""
     neon_branch: str = ""
     neon_branch_id: str = ""
     use_postgres_checkpointer: bool = False
+    sqlite_checkpoint_path: str = ""
+    persist_rag: bool = False
     use_chroma_local: bool = True
     chroma_persist_dir: str = "./.chroma_db"
 

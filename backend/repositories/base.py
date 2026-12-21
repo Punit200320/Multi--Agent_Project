@@ -105,10 +105,10 @@ class HumanReviewRepository:
         return review
 
     def list_pending(self, page: int = 1, size: int = 20) -> tuple[list[HumanReview], int]:
-        total = self.db.scalar(select(func.count()).select_from(HumanReview)) or 0
+        total = self.db.scalar(select(func.count()).select_from(HumanReview).where(HumanReview.status == "PENDING")) or 0
         items = list(
             self.db.scalars(
-                select(HumanReview)
+                select(HumanReview).where(HumanReview.status == "PENDING")
                 .order_by(HumanReview.created_at.desc())
                 .offset((page - 1) * size)
                 .limit(size)

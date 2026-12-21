@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { authApi } from "../services/api";
 import type { UserDTO } from "../types/api";
 
@@ -13,6 +14,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const cache = useQueryClient();
   const [user, setUser] = useState<UserDTO | null>(null);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem("agentflow_token"));
   const [loading, setLoading] = useState<boolean>(Boolean(token));
@@ -34,12 +36,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const loginSuccess = (newToken: string, newUser: UserDTO) => {
+    cache.clear();
     localStorage.setItem("agentflow_token", newToken);
     setToken(newToken);
     setUser(newUser);
   };
 
   const logout = () => {
+    cache.clear();
     localStorage.removeItem("agentflow_token");
     setToken(null);
     setUser(null);

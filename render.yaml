@@ -7,17 +7,19 @@ services:
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: MOCK_LLM
+        value: "true"
       - key: QUEUE_BACKEND
-        value: qstash
+        value: inline
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
         generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
       - key: GOOGLE_API_KEY
         sync: false
       - key: GROQ_API_KEY
-        sync: false
-      - key: QSTASH_TOKEN
         sync: false
       - key: INTERNAL_JOB_SECRET
         generateValue: true

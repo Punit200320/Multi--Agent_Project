@@ -30,12 +30,22 @@ async def upload_document(
     if not (filename.lower().endswith(".txt") or filename.lower().endswith(".pdf")):
         raise AppException("Only .txt and .pdf files are supported.", status_code=400)
 
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(settings.max_upload_size_bytes + 1)
     if len(raw_bytes) > settings.max_upload_size_bytes:
         raise AppException("Uploaded file exceeds maximum allowed size.", status_code=413)
 
     owner_id = payload["sub"]
-    text = raw_bytes.decode("utf-8", errors="ignore")
+    try:
+        if filename.lower().endswith(".pdf"):
+            from io import BytesIO
+            from pypdf import PdfReader
+            text = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(raw_bytes)).pages)
+        else:
+            text = raw_bytes.decode("utf-8-sig")
+        if not text.strip():
+            raise ValueError("No extractable text.")
+    except Exception:
+        raise AppException("Unable to extract readable text from this file.", status_code=400)
     engine = get_ai_engine()
     meta = engine.ingest_document(
         content_or_path=text,

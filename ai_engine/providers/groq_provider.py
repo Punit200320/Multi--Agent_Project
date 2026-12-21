@@ -20,7 +20,9 @@ class GroqProvider(BaseModelProvider):
         usage_tracker: ModelUsageTracker | None = None,
     ) -> None:
         cfg = settings or get_settings()
-        use_mock = cfg.mock_llm or not bool(cfg.groq_api_key.strip())
+        use_mock = cfg.mock_llm
+        if not use_mock and not cfg.groq_api_key.strip():
+            raise ValueError("GROQ API key is required when MOCK_LLM=false.")
         super().__init__(
             primary_model=cfg.groq_model_primary,
             fallback_model=cfg.groq_model_fallback,
@@ -61,7 +63,7 @@ class GroqProvider(BaseModelProvider):
         lower = prompt.lower()
         task_part = lower.split("task:", 1)[-1] if "task:" in lower else lower
         if schema is SpecialistFinding:
-            if "billing" in task_part or "refund" in task_part or "payment" in task_part:
+            if lower.startswith("you are the billing agent"):
                 escalate = "refund" in task_part or "chargeback" in task_part or "dispute" in task_part
                 return SpecialistFinding(
                     agent=AgentRole.BILLING,

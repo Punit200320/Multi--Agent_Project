@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Upload } from "lucide-react";
 import React, { useState } from "react";
+import { errorText } from "../services/errors";
 import { documentsApi } from "../services/api";
 
 export function KnowledgeBasePage() {
@@ -8,8 +9,10 @@ export function KnowledgeBasePage() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
+  const [query,setQuery]=useState("");
+  const search=useMutation({mutationFn:()=>documentsApi.search(query)});
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error: listError } = useQuery({
     queryKey: ["documents"],
     queryFn: () => documentsApi.list(1, 20),
   });
@@ -25,12 +28,13 @@ export function KnowledgeBasePage() {
       setError("");
       qc.invalidateQueries({ queryKey: ["documents"] });
     },
-    onError: () => setError("Upload failed. Only .pdf and .txt up to 10MB are supported."),
+    onError: (err) => setError(errorText(err)),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => documentsApi.remove(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["documents"] }),
+    onError: (err)=>setError(errorText(err)),
   });
 
   const handleUpload = (e: React.FormEvent) => {
@@ -73,8 +77,9 @@ export function KnowledgeBasePage() {
         </button>
       </form>
 
+      <section className="panel p-5 space-y-3"><h2 className="font-semibold">Search knowledge base</h2><form className="flex gap-2" onSubmit={e=>{e.preventDefault(); search.mutate()}}><input className="field" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search your documents" required/><button className="primary-action" disabled={search.isPending}>Search</button></form>{search.isError&&<div className="error-panel">{errorText(search.error)}</div>}{search.data?.map((c,i)=><div className="border rounded-xl p-3 dark:border-slate-700" key={i}><b>{c.title}</b><p className="text-sm mt-1">{c.snippet}</p></div>)}{search.data?.length===0&&<p className="text-sm text-slate-500">No matching documents.</p>}</section>
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
-        {isLoading ? (
+        {isError ? <div className="error-panel">{errorText(listError)}</div> : isLoading ? (
           <div className="p-6 text-sm text-slate-500">Loading documents...</div>
         ) : !data?.items.length ? (
           <div className="p-6 text-sm text-slate-500">No documents uploaded yet.</div>
@@ -88,7 +93,8 @@ export function KnowledgeBasePage() {
                 </div>
                 <button
                   aria-label={`Delete ${d.title}`}
-                  onClick={() => deleteMut.mutate(d.id)}
+                  disabled={deleteMut.isPending}
+                  onClick={() => { if(window.confirm("Delete this document?")) deleteMut.mutate(d.id); }}
                   className="p-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
                 >
                   <Trash2 className="w-4 h-4" />

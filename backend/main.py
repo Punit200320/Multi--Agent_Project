@@ -14,7 +14,8 @@ from backend.routers import auth, documents, system, tickets, workflows
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    from backend.seed import seed
+    seed()
     yield
 
 

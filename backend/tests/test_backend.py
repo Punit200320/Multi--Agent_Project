@@ -41,10 +41,19 @@ def _register_and_login(email: str, role: str = "customer") -> str:
             "email": email,
             "full_name": "Test User",
             "password": "StrongPassword123!",
-            "role": role,
+            "role": "customer",
         },
     )
     assert resp.status_code == 201
+    if role != "customer":
+        from backend.models.entities import User
+        from backend.core.security import create_access_token
+        from sqlalchemy import select
+        with _TestingSessionLocal() as db:
+            user = db.scalar(select(User).where(User.email == email))
+            user.role = role
+            db.commit()
+            return create_access_token(user.id, role)
     return resp.json()["access_token"]
 
 
@@ -80,7 +89,8 @@ def test_ticket_ownership_and_rbac() -> None:
 
     # Customer cannot access admin analytics
     analytics_forbidden = client.get("/api/analytics", headers={"Authorization": f"Bearer {token_a}"})
-    assert analytics_forbidden.status_code == 403
+    assert analytics_forbidden.status_code == 200
+    assert analytics_forbidden.json()["total_tickets"] == 1
 
 
 def test_ticket_process_and_human_review_resume() -> None:
@@ -146,3 +156,24 @@ def test_internal_job_signature_required() -> None:
         },
     )
     assert resp.status_code == 401
+
+def test_registration_cannot_create_admin():
+    resp = client.post("/api/auth/register", json={"email": f"bad_{uuid4()}@example.com", "full_name":"Test", "password":"Strong123!", "role":"admin"})
+    assert resp.status_code == 403
+
+def test_persistent_rag_reloads(tmp_path):
+    from ai_engine.configuration import Settings
+    from ai_engine.rag.pipeline import RAGPipeline
+    settings=Settings(mock_llm=True, persist_rag=True, database_url=f"sqlite:///{tmp_path/'rag.db'}")
+    first=RAGPipeline(settings)
+    document=first.ingest_text("Reset API key from settings.", "Testing", "owner")
+    second=RAGPipeline(settings)
+    assert second.search("API key", "owner")[0].document_id == document.document_id
+    assert not second.search("API key", "other")
+    assert second.delete_document(document.document_id,"owner")
+    assert not RAGPipeline(settings).search("API key","owner")
+
+def test_pdf_empty_upload_returns_400():
+    token=_register_and_login(f"pdf_{uuid4()}@example.com")
+    r=client.post("/api/documents", files={"file":("bad.pdf",b"not a pdf","application/pdf")}, headers={"Authorization":f"Bearer {token}"})
+    assert r.status_code==400

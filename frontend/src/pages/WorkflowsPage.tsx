@@ -1,64 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link,useSearchParams } from "react-router-dom";
+import { Activity, CheckCircle2, Copy, RefreshCw, Clock, FileText } from "lucide-react";
 import { StatusBadge } from "../components/StatusBadge";
 import { WorkflowGraph } from "../components/workflow/WorkflowGraph";
 import { workflowsApi } from "../services/api";
-
-export function WorkflowsPage() {
-  const [params] = useSearchParams();
-  const [runId, setRunId] = useState(params.get("runId") || "");
-
-  const { data: run } = useQuery({
-    queryKey: ["run", runId],
-    queryFn: () => workflowsApi.getRun(runId),
-    enabled: Boolean(runId),
-    refetchInterval: (q) => {
-      const st = q.state.data?.status;
-      return st === "QUEUED" || st === "RUNNING" ? 3000 : false;
-    },
-  });
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold">Workflow Visualization</h1>
-        <input
-          placeholder="Enter Run UUID..."
-          value={runId}
-          onChange={(e) => setRunId(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm w-full sm:w-80"
-        />
-      </div>
-
-      {run && (
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-500">Thread ID: {run.thread_id}</div>
-            <div className="text-sm font-medium mt-1">{run.final_response || "Processing..."}</div>
-          </div>
-          <StatusBadge status={run.status} />
-        </div>
-      )}
-
-      <WorkflowGraph run={run || null} />
-
-      {run && run.events_json.length > 0 && (
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <h2 className="font-semibold mb-3">Execution Trace</h2>
-          <div className="space-y-2 text-sm">
-            {run.events_json.map((ev, idx) => (
-              <div key={idx} className="flex items-start gap-3 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
-                  {ev.agent}
-                </span>
-                <span className="flex-1">{ev.message}</span>
-                <span className="text-xs text-slate-400">{new Date(ev.timestamp).toLocaleTimeString()}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
+import { errorText } from "../services/errors";
+export function WorkflowsPage(){
+ const [params,setParams]=useSearchParams();const runId=params.get("runId")||"";
+ const [lookup,setLookup]=useState(runId),[copied,setCopied]=useState(false);
+ const runs=useQuery({queryKey:["runs"],queryFn:workflowsApi.listRuns,refetchInterval:5000});
+ const q=useQuery({queryKey:["run",runId],queryFn:()=>workflowsApi.getRun(runId),enabled:!!runId,refetchInterval:x=>["QUEUED","RUNNING"].includes(x.state.data?.status||"")?2500:false});
+ const run=q.data;
+ return <div className="space-y-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><div className="eyebrow">LANGGRAPH EXECUTION</div><h1 className="page-heading">Workflow studio</h1><p className="text-sm text-slate-500">Explore agent handoffs, responses and evidence.</p></div><button className="secondary-action" onClick={()=>{runs.refetch();if(runId)q.refetch()}}><RefreshCw size={16}/> Refresh</button></div>
+ <div className="panel p-4 grid md:grid-cols-2 gap-3"><label className="text-sm font-medium">Select recent workflow<select className="field mt-1" value={runId} onChange={e=>{setParams(e.target.value?{runId:e.target.value}:{});setLookup(e.target.value)}}><option value="">Choose a run</option>{runs.data?.map(r=><option key={r.id} value={r.id}>{r.id.slice(0,8)} — {r.status}</option>)}</select></label><form className="flex items-end gap-2" onSubmit={e=>{e.preventDefault();setParams({runId:lookup.trim()})}}><label className="flex-1 min-w-0 text-sm font-medium">Find by run ID<input className="field mt-1" value={lookup} onChange={e=>setLookup(e.target.value)} placeholder="Paste workflow UUID"/></label><button className="primary-action">Open</button></form></div>
+ {q.isError&&<div className="error-panel">{errorText(q.error)}</div>}{!runId&&<div className="panel p-4 flex justify-between items-center gap-3"><span className="text-sm text-slate-500">Select an existing execution or start a new ticket.</span><Link className="primary-action small" to="/tickets">Create ticket</Link></div>}{q.isFetching&&!run&&<div className="panel p-4">Loading workflow…</div>}
+ {run&&<div className="panel p-4 flex flex-wrap justify-between items-center gap-3"><div className="min-w-0"><div className="flex gap-2 items-center"><Activity size={18}/><span className="font-semibold">Run {run.id.slice(0,8)}</span><StatusBadge status={run.status}/></div><div className="text-xs text-slate-500 mt-2 break-all">{run.id}</div></div><button className="secondary-action small" onClick={async()=>{try{await navigator.clipboard.writeText(run.id);setCopied(true)}catch{setCopied(false)}}}><Copy size={14}/>{copied?"Copied":"Copy ID"}</button></div>}
+ <WorkflowGraph run={run||null}/>
+ {run&&<div className="grid lg:grid-cols-2 gap-4"><section className="panel p-5"><h2 className="font-semibold flex gap-2 items-center"><FileText size={17}/> Response</h2><p className="mt-3 text-sm whitespace-pre-wrap leading-relaxed">{run.final_response||"No response available yet."}</p>{run.status==="AWAITING_REVIEW"&&<Link to="/reviews" className="secondary-action small mt-3">Review queue</Link>}{run.errors_json.map((e,i)=><div key={i} className="error-panel mt-3">{e}</div>)}<h3 className="font-semibold mt-5">Evidence · {run.citations_json.length}</h3>{run.citations_json.map((c,i)=><details key={i} className="mt-2 border rounded-lg p-3 dark:border-slate-700"><summary className="cursor-pointer text-sm font-medium">{c.title} • chunk {c.chunk_index+1}</summary><p className="text-sm text-slate-500 mt-2">{c.snippet}</p></details>)}</section><section className="panel p-5"><h2 className="font-semibold flex items-center gap-2"><Clock size={17}/> Execution timeline</h2><div className="mt-4 space-y-4">{run.events_json.map((e,i)=><div className="flex gap-3" key={e.event_id||i}><span className={"timeline-icon "+(e.event_type==="error"?"bad":"")}><CheckCircle2 size={16}/></span><div className="min-w-0"><p className="font-semibold capitalize text-sm">{e.agent.replace(/_/g," ")} <span className="font-normal text-xs text-slate-500">{e.event_type}</span></p><p className="text-sm text-slate-500 break-words">{e.message}</p><time className="text-xs text-slate-400">{new Date(e.timestamp).toLocaleTimeString()}</time></div></div>)}</div></section></div>}
+ </div>
 }

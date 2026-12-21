@@ -1,8 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
+import { systemApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 
 export function SettingsPage() {
   const { user } = useAuth();
+  const {data: config} = useQuery({queryKey:["config"],queryFn:systemApi.config});
   const { dark, toggle } = useTheme();
 
   return (
@@ -22,10 +25,10 @@ export function SettingsPage() {
           </button>
         </div>
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-sm space-y-1">
-          <div><span className="text-slate-500">User:</span> {user?.email}</div>
+          <div><span className="text-slate-500">AI mode:</span> {config?.mode||"Unavailable"}</div><div><span className="text-slate-500">User:</span> {user?.email}</div>
           <div><span className="text-slate-500">Role:</span> {user?.role}</div>
-          <div><span className="text-slate-500">Supervisor / Research / Review:</span> Google Gemini 2.5 Flash</div>
-          <div><span className="text-slate-500">Tech Support / Billing / Response:</span> Groq GPT-OSS 20B (120B fallback)</div>
+          <div><span className="text-slate-500">Supervisor / Research / Review:</span> {config?.gemini||"Unavailable"}</div>
+          <div><span className="text-slate-500">Tech Support / Billing / Response:</span> {config?.groq||"Unavailable"}</div>
         </div>
       </div>
     </div>

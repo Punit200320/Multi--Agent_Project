@@ -42,7 +42,7 @@ export function DashboardLayout() {
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all ${
+        className={`sidebar hidden md:flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all ${
           collapsed ? "w-16" : "w-64"
         }`}
       >
@@ -57,7 +57,7 @@ export function DashboardLayout() {
           </button>
         </div>
         <nav className="flex-1 p-2 space-y-1">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
+          {NAV_ITEMS.filter(n => n.to !== "/reviews" || user?.role !== "customer").map(({ to, label, icon: Icon }) => {
             const active = pathname === to;
             return (
               <Link
@@ -88,7 +88,7 @@ export function DashboardLayout() {
               </button>
             </div>
             <nav className="space-y-1">
-              {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              {NAV_ITEMS.filter(n => n.to !== "/reviews" || user?.role !== "customer").map(({ to, label, icon: Icon }) => (
                 <Link
                   key={to}
                   to={to}
@@ -107,7 +107,7 @@ export function DashboardLayout() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 flex items-center justify-between">
+        <header className="topbar h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 flex items-center justify-between">
           <button
             aria-label="Open mobile menu"
             onClick={() => setMobileOpen(true)}
@@ -136,7 +136,7 @@ export function DashboardLayout() {
             </button>
           </div>
         </header>
-        <main className="flex-1 p-4 md:p-6 overflow-auto">
+        <main className="workspace flex-1 p-4 md:p-8 overflow-auto">
           <Outlet />
         </main>
       </div>

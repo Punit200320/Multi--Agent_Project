@@ -12,7 +12,7 @@ class EmbeddingProvider:
     def __init__(self, settings: Settings | None = None, dim: int = 64) -> None:
         self.settings = settings or get_settings()
         self.dim = dim
-        self.mock_mode = self.settings.mock_llm or not bool(self.settings.google_api_key.strip())
+        self.mock_mode = self.settings.mock_llm
 
     def embed_text(self, text: str) -> list[float]:
         """Embed a single text string."""

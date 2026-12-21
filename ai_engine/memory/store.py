@@ -130,12 +130,16 @@ def get_checkpointer(settings: Settings | None = None) -> Any:
     """Return PostgreSQL checkpointer when configured, else in-memory MemorySaver."""
     cfg = settings or get_settings()
     if cfg.use_postgres_checkpointer:
-        try:
-            from langgraph.checkpoint.postgres import PostgresSaver
-
-            return PostgresSaver.from_conn_string(cfg.database_url)
-        except Exception:
-            pass
+        import psycopg
+        from langgraph.checkpoint.postgres import PostgresSaver
+        url = (cfg.database_url_unpooled or cfg.database_url).replace("postgresql+psycopg://", "postgresql://", 1)
+        conn = psycopg.connect(url, autocommit=True, prepare_threshold=0)
+        saver = PostgresSaver(conn)
+        saver.setup()
+        return saver
+    if cfg.sqlite_checkpoint_path:
+        from langgraph.checkpoint.sqlite import SqliteSaver
+        return SqliteSaver(sqlite3.connect(cfg.sqlite_checkpoint_path, check_same_thread=False))
     from langgraph.checkpoint.memory import MemorySaver
 
     return MemorySaver()

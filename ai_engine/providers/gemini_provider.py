@@ -26,7 +26,9 @@ class GeminiProvider(BaseModelProvider):
         usage_tracker: ModelUsageTracker | None = None,
     ) -> None:
         cfg = settings or get_settings()
-        use_mock = cfg.mock_llm or not bool(cfg.google_api_key.strip())
+        use_mock = cfg.mock_llm
+        if not use_mock and not cfg.google_api_key.strip():
+            raise ValueError("GOOGLE API key is required when MOCK_LLM=false.")
         super().__init__(
             primary_model=cfg.gemini_model_primary,
             fallback_model=cfg.gemini_model_fallback,
@@ -64,13 +66,13 @@ class GeminiProvider(BaseModelProvider):
         prompt: str,
         schema: Type[T] | None = None,
     ) -> Any:
-        lower = prompt.lower()
+        lower = prompt.lower().split("customer request:", 1)[-1] if schema is SupervisorDecision else prompt.lower()
         if schema is SupervisorDecision:
             tasks: list[TaskItem] = []
             if any(k in lower for k in ["login", "api", "error", "500", "401", "timeout", "bug"]):
                 tasks.append(
                     TaskItem(
-                        description="Investigate technical/API/login issue",
+                        description="Investigate technical/API/login issue: " + lower,
                         assigned_agent="technical_support",
                     )
                 )
@@ -78,14 +80,14 @@ class GeminiProvider(BaseModelProvider):
                 desc = "Investigate refund/billing/payment issue" if "refund" in lower else "Investigate billing/payment/subscription issue"
                 tasks.append(
                     TaskItem(
-                        description=desc,
+                        description=desc + ": " + lower,
                         assigned_agent="billing",
                     )
                 )
             if any(k in lower for k in ["policy", "docs", "documentation", "how to", "guide", "research"]) or not tasks:
                 tasks.append(
                     TaskItem(
-                        description="Search knowledge base for relevant documentation",
+                        description="Search knowledge base for relevant documentation: " + lower,
                         assigned_agent="research",
                     )
                 )

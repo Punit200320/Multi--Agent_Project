@@ -121,7 +121,7 @@ class AgentFlowService:
             ticket_id=UUID(values["ticket_id"]) if "ticket_id" in values else uuid4(),
             customer_id=UUID(values["customer_id"]) if "customer_id" in values else uuid4(),
             status=status,
-            final_response=values.get("final_response"),
+            final_response=values.get("final_response") or (values.get("draft_response") if is_interrupted else None),
             citations=values.get("citations", []),
             events=values.get("events", []),
             human_review_required=bool(values.get("human_review_required", False) or is_interrupted),

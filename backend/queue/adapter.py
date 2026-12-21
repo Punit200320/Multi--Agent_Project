@@ -85,7 +85,7 @@ class QStashQueueAdapter(QueueAdapter):
             "Authorization": f"Bearer {self.settings.qstash_token}",
             "Upstash-Deduplication-Id": idempotency_key,
             "Upstash-Retries": "3",
-            "X-Internal-Job-Secret": self.settings.internal_job_secret,
+            "Upstash-Forward-X-Internal-Job-Secret": self.settings.internal_job_secret,
         }
         body = {
             "job_id": str(job_id),

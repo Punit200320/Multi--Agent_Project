@@ -177,7 +177,7 @@ def build_agentflow_graph(
         review = review_agent.run(draft, findings)
         return {
             "review_result": review,
-            "human_review_required": review.requires_human_review,
+            "human_review_required": (review.requires_human_review or not review.approved or bool(state.get("errors")) or bool(state.get("supervisor_decision") and state["supervisor_decision"].requires_human_review)),
             "human_review_reason": review.human_review_reason,
             "events": [
                 _event(

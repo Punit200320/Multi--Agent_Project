@@ -1,6 +1,7 @@
 """Analytics, internal job execution, and health endpoints."""
 
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header
 from sqlalchemy import func, select
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import BackendSettings, get_backend_settings
 from backend.core.exceptions import UnauthorizedError
-from backend.core.security import require_roles
+from backend.core.security import get_current_token_payload
 from backend.db.session import get_db
 from backend.models.entities import AgentRun, LLMUsage, Ticket
 from backend.queue.adapter import verify_internal_signature
@@ -23,19 +24,30 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/api/system/config")
+def runtime_config(_: dict[str, Any] = Depends(get_current_token_payload)):
+    from ai_engine.configuration import get_settings
+    cfg = get_settings()
+    return {"mode": "mock" if cfg.mock_llm else "live", "gemini": cfg.gemini_model_primary, "groq": cfg.groq_model_primary}
+
+
 @router.get("/api/analytics", response_model=AnalyticsDTO)
 def get_analytics(
-    _: dict[str, Any] = Depends(require_roles("admin", "support_agent")),
+    user: dict[str, Any] = Depends(get_current_token_payload),
     db: Session = Depends(get_db),
 ) -> AnalyticsDTO:
-    total_tickets = db.scalar(select(func.count()).select_from(Ticket)) or 0
-    total_runs = db.scalar(select(func.count()).select_from(AgentRun)) or 0
-    completed_runs = db.scalar(select(func.count()).select_from(AgentRun).where(AgentRun.status == "COMPLETED")) or 0
-    awaiting_review_runs = (
-        db.scalar(select(func.count()).select_from(AgentRun).where(AgentRun.status == "AWAITING_REVIEW")) or 0
-    )
-    failed_runs = db.scalar(select(func.count()).select_from(AgentRun).where(AgentRun.status == "FAILED")) or 0
-    total_tokens_used = db.scalar(select(func.coalesce(func.sum(LLMUsage.total_tokens), 0))) or 0
+    tickets = select(Ticket.id)
+    if user["role"] == "customer":
+        tickets = tickets.where(Ticket.customer_id == UUID(user["sub"]))
+    runs = select(AgentRun.id).where(AgentRun.ticket_id.in_(tickets))
+    total_tickets = db.scalar(select(func.count()).select_from(tickets.subquery())) or 0
+    total_runs = db.scalar(select(func.count()).select_from(runs.subquery())) or 0
+    def count_status(status):
+        return db.scalar(select(func.count()).select_from(AgentRun).where(AgentRun.id.in_(runs), AgentRun.status == status)) or 0
+    completed_runs = count_status("COMPLETED")
+    awaiting_review_runs = count_status("AWAITING_REVIEW")
+    failed_runs = count_status("FAILED")
+    total_tokens_used = db.scalar(select(func.coalesce(func.sum(LLMUsage.total_tokens), 0)).where(LLMUsage.run_id.in_(runs))) or 0
 
     return AnalyticsDTO(
         total_tickets=total_tickets,

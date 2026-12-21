@@ -140,9 +140,9 @@ class BaseModelProvider(ABC):
                         model_name,
                         attempt + 1,
                         self.max_retries,
-                        exc,
+                        type(exc).__name__,
                     )
                     if attempt < self.max_retries - 1:
                         time.sleep(min(2**attempt * 0.25, 4.0))
 
-        raise ModelProviderError(f"All models failed. Last error: {last_error}") from last_error
+        raise ModelProviderError(f"All configured models failed ({type(last_error).__name__}). Check model ID, API key and quota.") from last_error

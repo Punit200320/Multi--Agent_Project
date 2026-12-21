@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { errorText } from "../services/errors";
 import { authApi } from "../services/api";
 
 export function LoginPage() {
@@ -20,7 +21,7 @@ export function LoginPage() {
       loginSuccess(res.access_token, res.user);
       navigate("/dashboard");
     } catch (err: unknown) {
-      setError("Invalid email or password.");
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -75,7 +76,6 @@ export function RegisterPage() {
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("customer");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { loginSuccess } = useAuth();
@@ -86,11 +86,11 @@ export function RegisterPage() {
     setError("");
     setLoading(true);
     try {
-      const res = await authApi.register({ email, full_name: fullName, password, role });
+      const res = await authApi.register({ email, full_name: fullName, password });
       loginSuccess(res.access_token, res.user);
       navigate("/dashboard");
-    } catch {
-      setError("Registration failed. Check email or password (min 8 chars).");
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -136,19 +136,6 @@ export function RegisterPage() {
             onChange={(e) => setPassword(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
           />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="reg-role">Role</label>
-          <select
-            id="reg-role"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-          >
-            <option value="customer">Customer</option>
-            <option value="support_agent">Support Agent</option>
-            <option value="admin">Admin</option>
-          </select>
         </div>
         <button
           type="submit"

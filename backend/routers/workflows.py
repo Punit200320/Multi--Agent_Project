@@ -4,6 +4,9 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from backend.models.entities import AgentRun, Ticket
+from backend.core.exceptions import ConflictError
 from sqlalchemy.orm import Session
 
 from backend.core.exceptions import ForbiddenError, NotFoundError
@@ -34,6 +37,14 @@ def list_agents(
 ) -> list[AgentDTO]:
     agents = AgentRepository(db).list_all()
     return [AgentDTO.model_validate(a) for a in agents]
+
+
+@router.get("/api/runs", response_model=list[AgentRunDTO])
+def list_runs(payload: dict[str, Any] = Depends(get_current_token_payload), db: Session = Depends(get_db)):
+    stmt = select(AgentRun).join(Ticket)
+    if payload["role"] == "customer":
+        stmt = stmt.where(Ticket.customer_id == UUID(payload["sub"]))
+    return [AgentRunDTO.model_validate(run) for run in db.scalars(stmt.order_by(AgentRun.created_at.desc()).limit(100))]
 
 
 @router.get("/api/runs/{run_id}", response_model=AgentRunDTO)
@@ -78,15 +89,21 @@ def resume_run(
     if run is None:
         raise NotFoundError("Agent run not found.")
 
+    if run.status != "AWAITING_REVIEW":
+        raise ConflictError("This workflow is not awaiting review.")
     engine = get_ai_engine()
     result = engine.resume_workflow(
         UUID(run.thread_id),
         {"approved": body.approved, "final_response": body.final_response},
     )
     run.status = map_workflow_status(result.status) if body.approved else "REJECTED"
-    run.final_response = result.final_response
+    run.final_response = result.final_response if body.approved else None
     run.events_json = [e.model_dump(mode="json") for e in result.events]
     run_repo.save(run)
+    ticket = TicketRepository(db).get_by_id(run.ticket_id)
+    if ticket:
+        ticket.status = run.status
+        TicketRepository(db).create(ticket)
 
     review_repo = HumanReviewRepository(db)
     review = review_repo.get_by_run_id(run.id)

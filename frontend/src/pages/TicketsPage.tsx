@@ -1,124 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import { useMutation,useQuery,useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, Play, Plus, Search, Sparkles } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { StatusBadge } from "../components/StatusBadge";
-import { ticketsApi } from "../services/api";
-
-export function TicketsPage() {
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const [subject, setSubject] = useState("");
-  const [description, setDescription] = useState("");
-  const [priority, setPriority] = useState("normal");
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["tickets"],
-    queryFn: () => ticketsApi.list(1, 20),
-  });
-
-  const createMut = useMutation({
-    mutationFn: () => ticketsApi.create({ subject, description, priority }),
-    onSuccess: () => {
-      setSubject("");
-      setDescription("");
-      qc.invalidateQueries({ queryKey: ["tickets"] });
-    },
-  });
-
-  const processMut = useMutation({
-    mutationFn: (id: string) => ticketsApi.process(id),
-    onSuccess: (run) => {
-      qc.invalidateQueries({ queryKey: ["tickets"] });
-      navigate(`/workflows?runId=${run.id}`);
-    },
-  });
-
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    createMut.mutate();
-  };
-
-  return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Ticket Management</h1>
-
-      <form
-        onSubmit={handleCreate}
-        className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"
-      >
-        <h2 className="font-semibold">Create Support Ticket</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <input
-            required
-            placeholder="Subject"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            className="md:col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
-          />
-          <select
-            value={priority}
-            onChange={(e) => setPriority(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-          >
-            <option value="low">Low</option>
-            <option value="normal">Normal</option>
-            <option value="high">High</option>
-            <option value="urgent">Urgent</option>
-          </select>
-        </div>
-        <textarea
-          required
-          rows={3}
-          placeholder="Describe your issue..."
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
-        />
-        <button
-          type="submit"
-          disabled={createMut.isPending}
-          className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
-        >
-          {createMut.isPending ? "Creating..." : "Create Ticket"}
-        </button>
-      </form>
-
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        {isLoading ? (
-          <div className="p-6 text-sm text-slate-500">Loading tickets...</div>
-        ) : !data?.items.length ? (
-          <div className="p-6 text-sm text-slate-500">No tickets yet.</div>
-        ) : (
-          <table className="w-full text-sm text-left">
-            <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-              <tr>
-                <th className="p-4">Subject</th>
-                <th className="p-4">Priority</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((t) => (
-                <tr key={t.id} className="border-b border-slate-100 dark:border-slate-800/60">
-                  <td className="p-4 font-medium">{t.subject}</td>
-                  <td className="p-4 capitalize">{t.priority}</td>
-                  <td className="p-4"><StatusBadge status={t.status} /></td>
-                  <td className="p-4 text-right">
-                    <button
-                      onClick={() => processMut.mutate(t.id)}
-                      disabled={processMut.isPending}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 disabled:opacity-50"
-                    >
-                      {processMut.isPending && processMut.variables === t.id ? "Running..." : "Run AI Workflow"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
+import { ticketsApi,workflowsApi } from "../services/api";
+import { errorText } from "../services/errors";
+export function TicketsPage(){
+ const qc=useQueryClient(), navigate=useNavigate();
+ const [subject,setSubject]=useState(""), [description,setDescription]=useState(""),[priority,setPriority]=useState("normal"),[search,setSearch]=useState(""),[filter,setFilter]=useState("ALL"),[page,setPage]=useState(1);
+ const q=useQuery({queryKey:["tickets",page],queryFn:()=>ticketsApi.list(page,20)});
+ const runs=useQuery({queryKey:["runs"],queryFn:workflowsApi.listRuns});
+ const create=useMutation({mutationFn:()=>ticketsApi.create({subject:subject.trim(),description:description.trim(),priority}),onSuccess:()=>{setSubject("");setDescription("");setPage(1);qc.invalidateQueries({queryKey:["tickets"]});qc.invalidateQueries({queryKey:["analytics"]})}});
+ const process=useMutation({mutationFn:ticketsApi.process,onSuccess:r=>{qc.invalidateQueries({queryKey:["tickets"]});qc.invalidateQueries({queryKey:["runs"]});qc.invalidateQueries({queryKey:["analytics"]});navigate("/workflows?runId="+r.id)}});
+ const visible=q.data?.items.filter(t=>(filter==="ALL"||t.status===filter)&&(t.subject+" "+t.description).toLowerCase().includes(search.toLowerCase()))||[];
+ return <div className="space-y-6"><div><div className="eyebrow">SUPPORT INBOX</div><h1 className="page-heading">Tickets</h1><p className="text-slate-500 text-sm mt-1">Submit an issue and track it through the agent network.</p></div>
+ <form className="panel p-5 space-y-4" onSubmit={e=>{e.preventDefault();create.mutate()}}><div className="flex flex-wrap justify-between items-center"><h2 className="font-semibold flex items-center gap-2"><Plus size={18}/> Create ticket</h2><button type="button" className="text-indigo-600 dark:text-indigo-400 flex items-center gap-1 text-sm" onClick={()=>{setSubject("Login & duplicate payment");setDescription("My account login returns 401 and my subscription payment was deducted twice. Please investigate.");setPriority("high")}}><Sparkles size={15}/> Try an example</button></div><div className="grid md:grid-cols-3 gap-3"><label className="md:col-span-2 text-sm font-medium">Subject<input required maxLength={255} className="field mt-1" value={subject} onChange={e=>setSubject(e.target.value)} placeholder="e.g. Unable to log in"/></label><label className="text-sm font-medium">Priority<select className="field mt-1" value={priority} onChange={e=>setPriority(e.target.value)}>{["low","normal","high","urgent"].map(x=><option key={x}>{x}</option>)}</select></label></div><label className="block text-sm font-medium">Description<textarea required maxLength={5000} rows={3} className="field mt-1" value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe the support request"/></label><button className="primary-action" disabled={create.isPending||!subject.trim()||!description.trim()}>{create.isPending?"Creating…":"Create ticket"}</button>{create.isError&&<div role="alert" className="error-panel">{errorText(create.error)}</div>}</form>
+ <section className="panel overflow-hidden"><div className="p-4 flex flex-wrap gap-3 items-center justify-between"><h2 className="font-semibold">Support queue <span className="text-slate-500 text-sm ml-1">{q.data?.total??"—"}</span></h2><div className="flex flex-wrap gap-2"><label className="relative"><Search className="absolute left-3 top-3 text-slate-400" size={16}/><input aria-label="Search tickets" className="field pl-9" placeholder="Search this page" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Filter tickets" className="field w-auto" value={filter} onChange={e=>setFilter(e.target.value)}>{["ALL","QUEUED","RUNNING","AWAITING_REVIEW","COMPLETED","FAILED","REJECTED"].map(x=><option key={x}>{x}</option>)}</select></div></div>{process.isError&&<div className="error-panel m-4">{errorText(process.error)}</div>}{q.isError?<div className="error-panel m-4">{errorText(q.error)} <button onClick={()=>q.refetch()}>Retry</button></div>:q.isLoading?<p className="p-6 text-slate-500">Loading tickets…</p>:!visible.length?<p className="p-8 text-center text-slate-500">No matching tickets. Create a new one or change your filters.</p>:<div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Ticket</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody>{visible.map(t=>{const run=runs.data?.find(r=>r.ticket_id===t.id);return <tr key={t.id}><td><div className="font-medium">{t.subject}</div><div className="text-xs text-slate-500 max-w-xs truncate">{t.description}</div></td><td className="capitalize">{t.priority}</td><td><StatusBadge status={t.status}/></td><td><div className="flex flex-wrap gap-2">{run&&<button className="secondary-action small" onClick={()=>navigate("/workflows?runId="+run.id)}>View <ArrowUpRight size={14}/></button>}<button className="primary-action small" disabled={process.isPending||["RUNNING","AWAITING_REVIEW"].includes(t.status)} onClick={()=>process.mutate(t.id)}><Play size={13}/>{process.isPending&&process.variables===t.id?"Running…":run?"Run again":"Run AI"}</button></div></td></tr>})}</tbody></table></div>}<div className="flex items-center justify-between p-4 border-t border-slate-200 dark:border-slate-800 text-sm"><span>Page {page}</span><div className="flex gap-2"><button className="secondary-action small" disabled={page===1} onClick={()=>setPage(p=>p-1)}>Previous</button><button className="secondary-action small" disabled={!q.data||page*20>=q.data.total} onClick={()=>setPage(p=>p+1)}>Next</button></div></div></section></div>
 }

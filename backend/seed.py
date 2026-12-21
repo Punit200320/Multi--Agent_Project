@@ -17,6 +17,8 @@ SEED_AGENTS = [
 
 def seed() -> None:
     Base.metadata.create_all(bind=engine)
+    from ai_engine.configuration import get_settings
+    settings = get_settings()
     db = SessionLocal()
     try:
         for name, role, provider, model in SEED_AGENTS:
@@ -27,7 +29,7 @@ def seed() -> None:
                         name=name,
                         role=role,
                         model_provider=provider,
-                        model_name=model,
+                        model_name=settings.gemini_model_primary if provider == "google" else settings.groq_model_primary,
                     )
                 )
         db.commit()

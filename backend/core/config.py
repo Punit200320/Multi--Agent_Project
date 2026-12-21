@@ -1,6 +1,8 @@
 """Backend configuration loaded from environment variables."""
 
 from functools import lru_cache
+import secrets
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,7 +23,7 @@ class BackendSettings(BaseSettings):
     database_url: str = "sqlite:///./agentflow_backend.db"
 
     # JWT Security
-    jwt_secret_key: str = "change-me-in-production-use-32-byte-random-secret"
+    jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
 
@@ -43,8 +45,18 @@ class BackendSettings(BaseSettings):
     qstash_token: str = ""
     qstash_current_signing_key: str = ""
     qstash_next_signing_key: str = ""
-    internal_job_secret: str = "dev-internal-job-secret"
+    internal_job_secret: str = ""
     public_base_url: str = "http://localhost:8000"
+
+    @model_validator(mode="after")
+    def validate_secrets(self):
+        if self.environment == "production" and len(self.jwt_secret_key) < 32:
+            raise ValueError("Production requires JWT_SECRET_KEY of at least 32 characters.")
+        if not self.jwt_secret_key:
+            self.jwt_secret_key = secrets.token_urlsafe(48)
+        if not self.internal_job_secret:
+            self.internal_job_secret = secrets.token_urlsafe(48)
+        return self
 
 
 @lru_cache
