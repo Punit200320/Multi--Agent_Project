@@ -18,8 +18,8 @@ class Settings(BaseSettings):
 
     # Google Gemini API
     google_api_key: str = ""
-    gemini_model_primary: str = "gemini-2.5-flash"
-    gemini_model_fallback: str = "gemini-2.0-flash"
+    gemini_model_primary: str = "gemini-3.5-flash-lite"
+    gemini_model_fallback: str = "gemini-3.8-flash"
     gemini_embedding_model: str = "models/text-embedding-004"
 
     # Groq API
