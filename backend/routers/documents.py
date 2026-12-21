@@ -72,6 +72,20 @@ def list_documents(
     )
 
 
+@router.get("/search")
+def search_documents(
+    query: str = Query(..., min_length=1),
+    top_k: int = Query(5, ge=1, le=20),
+    payload: dict[str, Any] = Depends(get_current_token_payload),
+) -> list[dict[str, Any]]:
+    citations = get_ai_engine().search_documents(
+        query=query,
+        owner_id=payload["sub"],
+        top_k=top_k,
+    )
+    return [c.model_dump() for c in citations]
+
+
 @router.delete("/{doc_id}", status_code=204)
 def delete_document(
     doc_id: UUID,

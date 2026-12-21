@@ -116,6 +116,12 @@ export const documentsApi = {
   remove: async (id: string): Promise<void> => {
     await apiClient.delete(`/api/documents/${id}`);
   },
+  search: async (query: string, topK = 5) => {
+    const { data } = await apiClient.get("/api/documents/search", {
+      params: { query, top_k: topK },
+    });
+    return data as Array<{ document_id: string; title: string; snippet: string; score: number }>;
+  },
 };
 
 export const systemApi = {
