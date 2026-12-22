@@ -1,6 +1,7 @@
 """Base model provider with retries, backoff, fallback, and usage tracking."""
 
 import logging
+from ai_engine.diagnostics import describe_error
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -122,6 +123,10 @@ class BaseModelProvider(ABC):
                 try:
                     start = time.perf_counter()
                     result, p_tok, c_tok = self._invoke_live(model_name, prompt, schema=schema)
+                    if schema is not None:
+                        result = schema.model_validate(result)
+                    elif not str(result or "").strip():
+                        raise ValueError("Empty model output")
                     latency_ms = (time.perf_counter() - start) * 1000.0
                     metrics = ModelCallMetrics(
                         model_name=model_name,
@@ -145,4 +150,4 @@ class BaseModelProvider(ABC):
                     if attempt < self.max_retries - 1:
                         time.sleep(min(2**attempt * 0.25, 4.0))
 
-        raise ModelProviderError(f"All configured models failed ({type(last_error).__name__}). Check model ID, API key and quota.") from last_error
+        raise ModelProviderError(f"Model {self.primary_model} failed. {describe_error(last_error)}") from last_error

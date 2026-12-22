@@ -103,11 +103,14 @@ class MemoryStore:
         self._conn.commit()
 
     def search_similar_cases(self, query: str, top_k: int = 3) -> list[dict[str, Any]]:
-        query_vec = self.embeddings.embed_text(query)
         cur = self._conn.cursor()
         cur.execute("SELECT case_id, customer_id, summary, resolution, embedding_json FROM past_cases")
         scored: list[tuple[float, dict[str, Any]]] = []
-        for case_id, customer_id, summary, resolution, emb_json in cur.fetchall():
+        rows = cur.fetchall()
+        if not rows:
+            return []
+        query_vec = self.embeddings.embed_text(query)
+        for case_id, customer_id, summary, resolution, emb_json in rows:
             emb = json.loads(emb_json)
             score = _cosine_similarity(query_vec, emb)
             scored.append(

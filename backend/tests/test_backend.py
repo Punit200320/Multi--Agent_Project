@@ -177,3 +177,44 @@ def test_pdf_empty_upload_returns_400():
     token=_register_and_login(f"pdf_{uuid4()}@example.com")
     r=client.post("/api/documents", files={"file":("bad.pdf",b"not a pdf","application/pdf")}, headers={"Authorization":f"Bearer {token}"})
     assert r.status_code==400
+
+def test_ticket_cases_and_retry(monkeypatch):
+    from backend.services import ai_bridge
+    token = _register_and_login(f"cases_{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    for subject, desc, expected in [
+        ("Unable to log in", "401 Unauthorized error", "COMPLETED"),
+        ("Billing issue", "Return my money", "AWAITING_REVIEW"),
+        ("API documentation", "How to generate an API key?", "COMPLETED"),
+        ("Premium subscription not activated", "Payment successful but API error 403; check policy and refund", "AWAITING_REVIEW"),
+        ("Hello", "How to contact support?", "COMPLETED"),
+    ]:
+        ticket = client.post("/api/tickets", json={"subject":subject,"description":desc}, headers=headers).json()
+        run = client.post(f"/api/tickets/{ticket['id']}/process",headers=headers).json()
+        assert run["status"] == expected, run
+        assert run["events_json"] and run["final_response"]
+    ticket = client.post("/api/tickets",json={"subject":"Login failed","description":"401 error"},headers=headers).json()
+    def missing_key():
+        raise ValueError("GOOGLE API key is required when MOCK_LLM=false.")
+    with monkeypatch.context() as mp:
+        mp.setattr(ai_bridge, "get_ai_engine", missing_key)
+        failed = client.post(f"/api/tickets/{ticket['id']}/process", headers=headers).json()
+        assert failed["status"] == "FAILED"
+        assert "GOOGLE_API_KEY" in failed["errors_json"][0]
+        assert failed["events_json"][0]["event_type"] == "error"
+    retried = client.post(f"/api/tickets/{ticket['id']}/process",headers=headers).json()
+    assert retried["status"] == "COMPLETED" and retried["id"] != failed["id"]
+
+def test_response_failure_keeps_trace(monkeypatch):
+    from backend.services.ai_bridge import get_ai_engine
+    from ai_engine.providers.base import ModelProviderError
+    engine = get_ai_engine()
+    def failed(*args):
+        raise ModelProviderError("Model failed. Provider quota reached.")
+    with monkeypatch.context() as mp:
+        mp.setattr(engine.response_agent,"run",failed)
+        result = engine.start_workflow(uuid4(),uuid4(),"Login 401 error")
+    assert result.status.value == "failed"
+    assert any(e.agent == "technical_support" for e in result.events)
+    assert any(e.agent == "response_generation" and e.event_type == "error" for e in result.events)
+    assert "quota" in result.errors[0]

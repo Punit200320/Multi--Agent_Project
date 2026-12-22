@@ -18,9 +18,10 @@ _ph = PasswordHasher()
 _bearer = HTTPBearer(auto_error=False)
 
 _SECRET_PATTERNS = [
+    re.compile(r"(AIza[0-9A-Za-z_-]{20,})"),
     re.compile(r"(gsk_[A-Za-z0-9]{10,})"),
     re.compile(r"(AQ\.[A-Za-z0-9_-]{10,})"),
-    re.compile(r"(postgres(?:ql)?://[^\s]+)"),
+    re.compile(r"(postgres(?:ql)?(?:\+psycopg)?://[^\s]+)"),
     re.compile(r"(Bearer\s+[A-Za-z0-9._-]+)"),
 ]
 

@@ -1,6 +1,10 @@
 """AI Engine integration bridge and idempotent job execution."""
 
 from functools import lru_cache
+import logging
+from ai_engine.diagnostics import describe_error
+
+logger = logging.getLogger(__name__)
 from typing import Any
 from uuid import UUID
 
@@ -17,9 +21,7 @@ def get_ai_engine() -> AgentFlowService:
     """Return shared AgentFlowService instance."""
     from ai_engine.configuration import get_settings
     cfg = get_settings().model_copy(update={"persist_rag": True})
-    if cfg.database_url.startswith(("postgresql:", "postgres:", "postgresql+psycopg:")):
-        cfg.use_postgres_checkpointer = True
-    elif not cfg.database_url.endswith("test_backend.db"):
+    if not cfg.use_postgres_checkpointer and not cfg.sqlite_checkpoint_path and not cfg.database_url.endswith("test_backend.db"):
         cfg.sqlite_checkpoint_path = "agentflow_checkpoints.db"
     return AgentFlowService(cfg)
 
@@ -86,8 +88,8 @@ def process_ticket_job(
         run.status = mapped_status
         run.final_response = result.final_response
         run.citations_json = [c.model_dump(mode="json") for c in result.citations]
-        run.events_json = [e.model_dump(mode="json") for e in result.events]
         from backend.core.security import redact_secrets
+        run.events_json = [{**e.model_dump(mode="json"), "message": redact_secrets(e.message)} for e in result.events]
         run.errors_json = [redact_secrets(str(e)) for e in result.errors]
         run_repo.save(run)
 
@@ -115,18 +117,24 @@ def process_ticket_job(
         db.commit()
 
         if job is not None:
-            job.status = "COMPLETED"
+            job.status = "FAILED" if mapped_status == "FAILED" else "COMPLETED"
+            job.last_error = "; ".join(run.errors_json)[:2000] if mapped_status == "FAILED" else None
             job_repo.save(job)
 
         return {"status": mapped_status, "run_id": str(run.id), "thread_id": run.thread_id}
     except Exception as exc:
+        db.rollback()
+        message = describe_error(exc)
+        logger.error("Workflow %s failed: %s", run_id, message)
         run.status = "FAILED"
-        run.errors_json = ["Workflow failed. Check server logs and model configuration."]
+        run.errors_json = [message]
+        from ai_engine.schemas.models import ExecutionEvent
+        run.events_json = [ExecutionEvent(workflow_id=run_id, agent="system", event_type="error", message=message).model_dump(mode="json")]
         run_repo.save(run)
         ticket.status = "FAILED"
         ticket_repo.create(ticket)
         if job is not None:
             job.status = "FAILED"
-            job.last_error = "Workflow execution failed."
+            job.last_error = message
             job_repo.save(job)
-        return {"status": "FAILED", "error": "Workflow execution failed."}
+        return {"status": "FAILED", "error": message}

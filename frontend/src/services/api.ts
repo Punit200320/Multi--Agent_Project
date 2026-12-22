@@ -126,7 +126,7 @@ export const documentsApi = {
 };
 
 export const systemApi = {
-  config: async (): Promise<{mode:string; gemini:string; groq:string}> => (await apiClient.get("/api/system/config")).data,
+  config: async (): Promise<{mode:string; gemini:string; groq:string; gemini_configured:boolean; groq_configured:boolean; queue:string; checkpoint:string; ready:boolean}> => (await apiClient.get("/api/system/config")).data,
   analytics: async (): Promise<AnalyticsDTO> => {
     const { data } = await apiClient.get<AnalyticsDTO>("/api/analytics");
     return data;

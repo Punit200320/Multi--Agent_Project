@@ -48,7 +48,7 @@ class GroqProvider(BaseModelProvider):
             temperature=0.1,
         )
         if schema is not None:
-            structured = llm.with_structured_output(schema)
+            structured = llm.with_structured_output(schema, method="json_schema", strict=False) if model_name.startswith("openai/gpt-oss-") else llm.with_structured_output(schema)
             result = structured.invoke(prompt)
             return result, len(prompt.split()), 50
         response = llm.invoke(prompt)
@@ -64,7 +64,7 @@ class GroqProvider(BaseModelProvider):
         task_part = lower.split("task:", 1)[-1] if "task:" in lower else lower
         if schema is SpecialistFinding:
             if lower.startswith("you are the billing agent"):
-                escalate = "refund" in task_part or "chargeback" in task_part or "dispute" in task_part
+                escalate = "refund" in task_part or "chargeback" in task_part or "dispute" in task_part or "return my money" in task_part
                 return SpecialistFinding(
                     agent=AgentRole.BILLING,
                     summary="Analyzed billing account and simulated transaction status.",

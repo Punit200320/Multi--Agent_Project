@@ -57,3 +57,15 @@ npm test
 npm run build
 ```
 See REPAIR_NOTES.md for validation scope. Actual Gemini/Groq credentials, hosted Postgres and cloud deployment are not included.
+
+## Windows: safe demo recovery (recommended after FAILED tickets)
+Extract into a new folder. Stop the old backend and frontend first. Open two PowerShell terminals in the extracted Multiagent folder:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-frontend.ps1
+```
+Open http://127.0.0.1:5173, log out if needed, register a demo account, create a ticket and Run AI. These scripts explicitly override configuration only for the demo process and use separate demo database/checkpoint files, leaving previous data untouched. Demo is simulated, not live AI. For existing ticket data, configure your original database URL and mode in .env, then launch the backend normally as above and retry the failed ticket. Do not overwrite or delete the old database. With Neon, explicitly set USE_POSTGRES_CHECKPOINTER=true for shared durable checkpoints; with false, checkpointing stays local.
+
+Settings now shows whether the expected API credentials are present (not a live connectivity test). Every new failed run shows its stage/reason. To diagnose actual provider connectivity, run `python -m backend.check_ai` in live mode with keys; this makes small real model calls.

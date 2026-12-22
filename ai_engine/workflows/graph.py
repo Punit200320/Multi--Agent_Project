@@ -1,6 +1,9 @@
 """LangGraph StateGraph builder with parallel specialist routing and HITL interrupt."""
 
 from typing import Any
+import logging
+from ai_engine.diagnostics import describe_error
+logger = logging.getLogger(__name__)
 from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
@@ -73,8 +76,8 @@ def build_agentflow_graph(
             return {
                 "iteration": iteration,
                 "status": WorkflowStatus.FAILED,
-                "errors": [f"Supervisor error: {exc}"],
-                "events": [_event(wf_id, "supervisor", "error", str(exc))],
+                "errors": [f"Supervisor error: {describe_error(exc)}"],
+                "events": [_event(wf_id, "supervisor", "error", describe_error(exc))],
             }
 
     def route_specialists(state: AgentState) -> list[Send] | str:
@@ -106,12 +109,12 @@ def build_agentflow_graph(
             err_finding = SpecialistFinding(
                 agent=AgentRole.TECHNICAL_SUPPORT,
                 summary="Technical investigation failed.",
-                error=str(exc),
+                error=describe_error(exc),
             )
             return {
                 "findings": [err_finding],
-                "errors": [f"technical_support error: {exc}"],
-                "events": [_event(wf_id, "technical_support", "error", str(exc))],
+                "errors": [f"technical_support error: {describe_error(exc)}"],
+                "events": [_event(wf_id, "technical_support", "error", describe_error(exc))],
             }
 
     def billing_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -128,14 +131,14 @@ def build_agentflow_graph(
             err_finding = SpecialistFinding(
                 agent=AgentRole.BILLING,
                 summary="Billing investigation failed.",
-                error=str(exc),
+                error=describe_error(exc),
                 escalate_to_human=True,
-                escalation_reason=str(exc),
+                escalation_reason=describe_error(exc),
             )
             return {
                 "findings": [err_finding],
-                "errors": [f"billing error: {exc}"],
-                "events": [_event(wf_id, "billing", "error", str(exc))],
+                "errors": [f"billing error: {describe_error(exc)}"],
+                "events": [_event(wf_id, "billing", "error", describe_error(exc))],
             }
 
     def research_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -152,19 +155,26 @@ def build_agentflow_graph(
             err_finding = SpecialistFinding(
                 agent=AgentRole.RESEARCH,
                 summary="Research investigation failed.",
-                error=str(exc),
+                error=describe_error(exc),
             )
             return {
                 "findings": [err_finding],
-                "errors": [f"research error: {exc}"],
-                "events": [_event(wf_id, "research", "error", str(exc))],
+                "errors": [f"research error: {describe_error(exc)}"],
+                "events": [_event(wf_id, "research", "error", describe_error(exc))],
             }
 
     def response_generation_node(state: AgentState) -> dict[str, Any]:
         wf_id = state["workflow_id"]
         findings = state.get("findings", [])
         citations = state.get("citations", [])
-        draft = response_agent.run(findings, citations)
+        try:
+            draft = response_agent.run(findings, citations)
+            if not draft.strip():
+                raise ValueError("Empty response")
+        except Exception as exc:
+            message = describe_error(exc)
+            logger.error("Run %s response_generation: %s", wf_id, message)
+            return {"status": WorkflowStatus.FAILED, "errors": [f"Response generation: {message}"], "events": [_event(wf_id, "response_generation", "error", message)]}
         return {
             "draft_response": draft,
             "events": [_event(wf_id, "response_generation", "drafted", "Generated customer response draft.")],
@@ -174,7 +184,12 @@ def build_agentflow_graph(
         wf_id = state["workflow_id"]
         draft = state.get("draft_response") or ""
         findings = state.get("findings", [])
-        review = review_agent.run(draft, findings)
+        try:
+            review = review_agent.run(draft, findings)
+        except Exception as exc:
+            message = describe_error(exc)
+            logger.error("Run %s review: %s", wf_id, message)
+            return {"status": WorkflowStatus.FAILED, "errors": [f"Review: {message}"], "events": [_event(wf_id, "review", "error", message)]}
         return {
             "review_result": review,
             "human_review_required": (review.requires_human_review or not review.approved or bool(state.get("errors")) or bool(state.get("supervisor_decision") and state["supervisor_decision"].requires_human_review)),
@@ -190,6 +205,8 @@ def build_agentflow_graph(
         }
 
     def route_after_review(state: AgentState) -> str:
+        if state.get("status") == WorkflowStatus.FAILED:
+            return END
         if state.get("human_review_required"):
             return "human_review"
         return "finalize"
@@ -240,11 +257,11 @@ def build_agentflow_graph(
     graph.add_edge("technical_support", "response_generation")
     graph.add_edge("billing", "response_generation")
     graph.add_edge("research", "response_generation")
-    graph.add_edge("response_generation", "review")
+    graph.add_conditional_edges("response_generation", lambda state: END if state.get("status") == WorkflowStatus.FAILED else "review", ["review", END])
     graph.add_conditional_edges(
         "review",
         route_after_review,
-        {"human_review": "human_review", "finalize": "finalize"},
+        {"human_review": "human_review", "finalize": "finalize", END: END},
     )
     graph.add_edge("human_review", "finalize")
     graph.add_edge("finalize", END)

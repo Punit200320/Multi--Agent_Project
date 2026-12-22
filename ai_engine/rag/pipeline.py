@@ -186,9 +186,12 @@ class RAGPipeline:
         top_k: int = 5,
     ) -> list[Citation]:
         """Cosine similarity search respecting document ownership (owner_id or 'public')."""
+        rows = self._rows(owner_id)
+        if not rows:
+            return []
         query_vec = self.embeddings.embed_text(query)
         scored: list[tuple[float, _StoredChunk]] = []
-        for chunk in self._rows(owner_id):
+        for chunk in rows:
             if len(chunk.embedding) != len(query_vec):
                 continue
             if chunk.owner_id != owner_id and chunk.owner_id != "public":

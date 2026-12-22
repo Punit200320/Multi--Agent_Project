@@ -11,6 +11,8 @@ services:
         value: "true"
       - key: QUEUE_BACKEND
         value: inline
+      - key: USE_POSTGRES_CHECKPOINTER
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
