@@ -92,10 +92,14 @@ def resume_run(
     if run.status != "AWAITING_REVIEW":
         raise ConflictError("This workflow is not awaiting review.")
     engine = get_ai_engine()
-    result = engine.resume_workflow(
-        UUID(run.thread_id),
-        {"approved": body.approved, "final_response": body.final_response},
-    )
+    try:
+        result = engine.resume_workflow(
+            UUID(run.thread_id),
+            {"approved": body.approved, "final_response": body.final_response},
+        )
+    except RuntimeError as exc:
+        from ai_engine.diagnostics import describe_error
+        raise ConflictError(describe_error(exc)) from exc
     run.status = map_workflow_status(result.status) if body.approved else "REJECTED"
     run.final_response = result.final_response if body.approved else None
     run.events_json = [e.model_dump(mode="json") for e in result.events]

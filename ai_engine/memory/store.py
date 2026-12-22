@@ -1,6 +1,17 @@
 """Persistent conversation memory, customer history, and semantic case retrieval."""
 
 import json
+import logging
+logger = logging.getLogger(__name__)
+_checkpoint_info = {"checkpoint": "Not initialized", "checkpoint_warning": ""}
+
+def checkpoint_info():
+    return dict(_checkpoint_info)
+
+def _set_checkpoint(mode, warning=""):
+    _checkpoint_info.update(checkpoint=mode, checkpoint_warning=warning)
+    if warning:
+        logger.warning(warning)
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -139,10 +150,20 @@ def get_checkpointer(settings: Settings | None = None) -> Any:
         conn = psycopg.connect(url, autocommit=True, prepare_threshold=0)
         saver = PostgresSaver(conn)
         saver.setup()
+        _set_checkpoint("PostgreSQL")
         return saver
     if cfg.sqlite_checkpoint_path:
-        from langgraph.checkpoint.sqlite import SqliteSaver
-        return SqliteSaver(sqlite3.connect(cfg.sqlite_checkpoint_path, check_same_thread=False))
+        try:
+            from langgraph.checkpoint.sqlite import SqliteSaver
+        except (ImportError, ModuleNotFoundError) as exc:
+            if cfg.environment != "development" or cfg.queue_backend != "inline" or not cfg.allow_local_checkpoint_fallback:
+                raise
+            from langgraph.checkpoint.memory import MemorySaver
+            _set_checkpoint("In-memory (temporary)", "SQLite checkpoint dependency unavailable. Local workflow is running with in-memory checkpoints; pending approvals cannot resume after restart. Run start-local.ps1 to install dependencies.")
+            return MemorySaver()
+        saver = SqliteSaver(sqlite3.connect(cfg.sqlite_checkpoint_path, check_same_thread=False))
+        _set_checkpoint("Local SQLite")
+        return saver
     from langgraph.checkpoint.memory import MemorySaver
-
+    _set_checkpoint("In-memory (temporary)", "Checkpoints last only until the backend restarts.")
     return MemorySaver()

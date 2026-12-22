@@ -28,7 +28,9 @@ def health() -> dict[str, str]:
 def runtime_config(_: dict[str, Any] = Depends(get_current_token_payload)):
     from ai_engine.configuration import get_settings
     cfg = get_settings()
-    return {"mode": "mock" if cfg.mock_llm else "live", "gemini": cfg.gemini_model_primary, "groq": cfg.groq_model_primary, "gemini_configured": bool(cfg.google_api_key.strip()), "groq_configured": bool(cfg.groq_api_key.strip()), "queue": get_backend_settings().queue_backend, "checkpoint": "PostgreSQL" if cfg.use_postgres_checkpointer else "Local SQLite", "ready": cfg.mock_llm or bool(cfg.google_api_key.strip() and cfg.groq_api_key.strip())}
+    from ai_engine.memory.store import checkpoint_info
+    info = checkpoint_info()
+    return {"mode": "mock" if cfg.mock_llm else "live", "gemini": cfg.gemini_model_primary, "groq": cfg.groq_model_primary, "gemini_configured": bool(cfg.google_api_key.strip()), "groq_configured": bool(cfg.groq_api_key.strip()), "queue": get_backend_settings().queue_backend, **info, "ready": cfg.mock_llm or bool(cfg.google_api_key.strip() and cfg.groq_api_key.strip())}
 
 
 @router.get("/api/analytics", response_model=AnalyticsDTO)

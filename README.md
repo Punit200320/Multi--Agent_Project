@@ -35,7 +35,7 @@ Rotate credentials from the original archive and generate new keys. Edit the roo
 MOCK_LLM=false
 GOOGLE_API_KEY=your_new_key
 GROQ_API_KEY=your_new_key
-GEMINI_MODEL_PRIMARY=gemini-3.1-flash-lite
+GEMINI_MODEL_PRIMARY=gemini-3.8-flash
 GROQ_MODEL_PRIMARY=openai/gpt-oss-20b
 ```
 Confirm model availability and free quotas in provider dashboards. Restart the backend. Missing keys are now treated as configuration failures rather than silently pretending to use live AI. Do not commit .env. Database documents indexed with mock embeddings should be deleted and re-uploaded after switching to live embeddings.
@@ -69,3 +69,21 @@ powershell -ExecutionPolicy Bypass -File .\start-frontend.ps1
 Open http://127.0.0.1:5173, log out if needed, register a demo account, create a ticket and Run AI. These scripts explicitly override configuration only for the demo process and use separate demo database/checkpoint files, leaving previous data untouched. Demo is simulated, not live AI. For existing ticket data, configure your original database URL and mode in .env, then launch the backend normally as above and retry the failed ticket. Do not overwrite or delete the old database. With Neon, explicitly set USE_POSTGRES_CHECKPOINTER=true for shared durable checkpoints; with false, checkpointing stays local.
 
 Settings now shows whether the expected API credentials are present (not a live connectivity test). Every new failed run shows its stage/reason. To diagnose actual provider connectivity, run `python -m backend.check_ai` in live mode with keys; this makes small real model calls.
+
+## V3: repair the missing checkpoint module on Windows
+Use Python 3.12. Stop old servers. If you want to keep your existing tickets, copy your previous root .env (and SQLite database file, if using local SQLite) into the newly extracted folder. Copy existing checkpoint database only if you need to resume existing paused runs. Keep backups; never overwrite an existing database with an unrelated one. Never copy old .venv or node_modules.
+
+Run from the new root:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1
+```
+This installs the local requirements into this project's .venv, attempts the optional SQLite checkpoint package, verifies the same interpreter, preserves DATABASE_URL and MOCK_LLM from your existing configuration, and forces local inline execution. If .env is absent, a demo .env is created.
+For the other terminal:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-frontend.ps1
+```
+Local missing SQLite checkpoint imports use the built-in LangGraph in-memory saver, with a visible warning. This temporary mode keeps ticket records in your configured database but does not retain paused graph state after restart. Production or distributed queue mode must use durable checkpointing. The local script selects local checkpoints rather than any configured shared PostgreSQL checkpoint database.
+Legacy Gemini 2.0/2.5 model settings automatically map to newer model IDs (primary gemini-3.8-flash, fallback gemini-3.5-flash-lite); your .env is not overwritten. Actual availability and quota depend on your account. To check live provider requests use the same interpreter:
+```powershell
+.\.venv\Scripts\python.exe -m backend.check_ai
+```

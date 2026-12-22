@@ -1,0 +1,5 @@
+# V3 targeted repair
+- Screenshot confirms missing checkpoint module; the exact module name was hidden by earlier generic diagnostics. Reproduced missing langgraph.checkpoint.sqlite import explicitly, including a real HTTP ticket-processing integration test.
+- New local startup attempts optional SQLite saver installation, uses the same .venv Python executable for install/preflight/server, and does not require a new database or new account if existing configuration/data is copied. Local-only fallback to core LangGraph MemorySaver is explicit in settings and logs; disabled for production/distributed queue. No silent provider fallback to mock mode.
+- Legacy Gemini 2.0/2.5 defaults map to 3.8 Flash / 3.5 Flash Lite at runtime. Old saved failure rows remain historical until Run again.
+- 21 backend regression tests, three frontend tests, production build and real HTTP with simulated absent checkpoint module verified. Mock only; actual Windows runtime, live Gemini/Groq credentials, PostgreSQL and deployment not verified.

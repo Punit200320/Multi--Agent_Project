@@ -1,6 +1,12 @@
 """Safe actionable error messages; never return raw provider exception bodies."""
 def describe_error(exc: Exception) -> str:
     name = type(exc).__name__
+    if isinstance(exc, ModuleNotFoundError):
+        import re
+        module = getattr(exc, "name", None) or ""
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", module):
+            module = "unknown dependency"
+        return f"Missing Python module: {module}. Run start-local.ps1 or install requirements.txt using the same Python interpreter as Uvicorn."
     msg = str(exc).lower()
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if name == "ModelProviderError":

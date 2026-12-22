@@ -218,3 +218,33 @@ def test_response_failure_keeps_trace(monkeypatch):
     assert any(e.agent == "technical_support" for e in result.events)
     assert any(e.agent == "response_generation" and e.event_type == "error" for e in result.events)
     assert "quota" in result.errors[0]
+
+def test_missing_sqlite_checkpoint_module_fallback(tmp_path, monkeypatch):
+    import sys
+    from ai_engine.configuration import Settings
+    from ai_engine.service import AgentFlowService
+    from ai_engine.memory.store import checkpoint_info
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.sqlite", None)
+    cfg = Settings(mock_llm=True, environment="development", queue_backend="inline", use_postgres_checkpointer=False,
+                   sqlite_checkpoint_path=str(tmp_path/"missing.db"), database_url=f"sqlite:///{tmp_path/'test.db'}")
+    engine = AgentFlowService(cfg)
+    assert checkpoint_info()["checkpoint"] == "In-memory (temporary)"
+    assert checkpoint_info()["checkpoint_warning"]
+    result = engine.start_workflow(uuid4(), uuid4(), "Login error 401")
+    assert result.status.value == "completed", result
+    refund = engine.start_workflow(uuid4(), uuid4(), "Refund my payment")
+    assert refund.status.value == "waiting_for_human"
+    resumed = engine.resume_workflow(refund.workflow_id, {"approved": True, "final_response":"Approved demo response"})
+    assert resumed.status.value == "completed"
+    import pytest
+    with pytest.raises(ModuleNotFoundError):
+        AgentFlowService(cfg.model_copy(update={"environment":"production"}))
+
+def test_old_gemini_models_and_missing_module_diagnostic():
+    from ai_engine.configuration import Settings
+    from ai_engine.diagnostics import describe_error
+    cfg = Settings(gemini_model_primary="gemini-2.5-flash", gemini_model_fallback="models/gemini-2.0-flash")
+    assert cfg.gemini_model_primary == "gemini-3.8-flash"
+    assert cfg.gemini_model_fallback == "gemini-3.5-flash-lite"
+    exc = ModuleNotFoundError("No module named 'langgraph.checkpoint.sqlite'", name="langgraph.checkpoint.sqlite")
+    assert "langgraph.checkpoint.sqlite" in describe_error(exc)

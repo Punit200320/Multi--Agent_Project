@@ -100,6 +100,9 @@ class AgentFlowService:
     ) -> WorkflowResult:
         """Resume a workflow paused for human-in-the-loop review."""
         config = {"configurable": {"thread_id": str(workflow_id)}}
+        snapshot = self.graph.get_state(config)
+        if not snapshot.values or not snapshot.next:
+            raise RuntimeError("Workflow checkpoint is unavailable or not paused. Restore the original checkpoint database before resuming.")
         self.graph.invoke(Command(resume=human_input), config=config)
         return self.get_workflow_state(workflow_id)
 
